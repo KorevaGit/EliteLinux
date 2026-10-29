@@ -7,6 +7,22 @@
 # другом диске не трогаем), EliteLinux ставим первым. Запускается в chroot установки.
 command -v efibootmgr >/dev/null && [ -d /sys/firmware/efi/efivars ] || exit 0
 
+# Запасной путь EFI/BOOT/BOOTX64.EFI — его грузят прошивки, которые не помнят свои записи
+# (Dell: после перезагрузки снова «grub>»). Calamares кладёт туда один grubx64.efi без
+# grub.cfg, а подписанный GRUB Debian ищет настройки рядом с собой — и останавливается
+# в консоли. Кладём полный комплект: shim (Secure Boot), GRUB, MokManager и grub.cfg.
+ESP=/boot/efi/EFI
+if [ -e "$ESP/EliteLinux/shimx64.efi" ] && [ -e "$ESP/EliteLinux/grub.cfg" ]; then
+    mkdir -p "$ESP/BOOT"
+    cp "$ESP/EliteLinux/shimx64.efi" "$ESP/BOOT/BOOTX64.EFI"
+    for f in grubx64.efi mmx64.efi grub.cfg; do
+        [ -e "$ESP/EliteLinux/$f" ] && cp "$ESP/EliteLinux/$f" "$ESP/BOOT/$f"
+    done
+    echo "EliteLinux: запасной путь UEFI EFI/BOOT готов"
+fi
+# и при обновлениях GRUB Debian обновляет запасной путь сам (grub-install --force-extra-removable)
+echo "grub-efi-amd64 grub2/force_efi_extra_removable boolean true" | debconf-set-selections 2>/dev/null || true
+
 ours=$(efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\? EliteLinux.*/\1/p' | head -1)
 [ -n "$ours" ] || { echo "EliteLinux: записи UEFI EliteLinux нет" >&2; exit 0; }
 
