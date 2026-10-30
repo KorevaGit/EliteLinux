@@ -20,6 +20,9 @@ firmware-realtek
 firmware-iwlwifi
 firmware-atheros
 firmware-sof-signed
+# Wi-Fi Broadcom BCM43142/4312/4313/4321/4322/43224-43228/4331/4352/4360 (Dell Wireless
+# 1704/1705 и др.): только закрытый драйвер wl — Bluetooth на этих картах работает и без него
+broadcom-sta-dkms
 amd64-microcode
 intel-microcode
 network-manager

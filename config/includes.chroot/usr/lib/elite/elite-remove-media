@@ -17,13 +17,23 @@ disk=$(lsblk -no PKNAME "$src" 2>/dev/null | head -1)
 # CD/DVD (и виртуалка) — просто выбрасываем диск
 case "$disk" in sr*) eject "/dev/$disk" 2>/dev/null; reboot_now ;; esac
 
+# Secure Boot включён — установщик поставил ключ драйверов на внесение (elite-efi-bootorder):
+# при первой загрузке будет синий экран MokManager
+mok=""
+sb=$(od -An -tu1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c 2>/dev/null | awk '{print $NF}')
+[ "$sb" = 1 ] && mok="
+
+<span size='large' weight='bold'>При первой загрузке появится синий экран:</span>
+<span size='large'>«Enroll MOK» → «Continue» → «Yes» → пароль <b>12345678</b> → «Reboot».
+Это нужно один раз — для драйверов Wi-Fi и веб-камеры.</span>"
+
 GTK_THEME=Elite-Dark yad --fullscreen --undecorated --no-escape --center \
     --image=/usr/share/pixmaps/elite-start.svg --image-on-top \
     --text-align=center \
     --text="<span size='xx-large' weight='bold'>Извлеките установочную флешку</span>
 
 <span size='large'>EliteLinux установлена. Компьютер перезагрузится сам,
-как только флешка будет отключена.</span>" \
+как только флешка будет отключена.</span>$mok" \
     --button="Перезагрузить сейчас:0" &
 ui=$!
 

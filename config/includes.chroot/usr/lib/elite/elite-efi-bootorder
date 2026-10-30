@@ -38,4 +38,20 @@ done
 rest=$(efibootmgr | sed -n 's/^BootOrder: //p' | tr ',' '\n' | grep -vx "$ours" | paste -sd, -)
 efibootmgr -q -o "$ours${rest:+,$rest}" || echo "EliteLinux: порядок загрузки не записан" >&2
 efibootmgr | grep -E '^Boot(Current|Order)|EliteLinux'
+
+# Secure Boot: модули DKMS (Wi-Fi Broadcom wl, виртуальная камера GoPro) подписаны ключом
+# DKMS, которого прошивка не знает, — без него они не загружаются. Ставим ключ в очередь на
+# внесение: при первой перезагрузке MokManager (синий экран) — «Enroll MOK» → «Continue» →
+# «Yes» → пароль 12345678 → «Reboot». Один раз на ПК.
+if mokutil --sb-state 2>/dev/null | grep -q 'SecureBoot enabled' && [ -e /var/lib/dkms/mok.pub ]; then
+    if mokutil --test-key /var/lib/dkms/mok.pub 2>/dev/null | grep -q 'already enrolled'; then
+        echo "EliteLinux: ключ DKMS уже внесён в Secure Boot"
+    else
+        h=$(mktemp)
+        mokutil --generate-hash=12345678 > "$h" &&
+            mokutil --import /var/lib/dkms/mok.pub --hash-file "$h" &&
+            echo "EliteLinux: ключ DKMS поставлен на внесение в Secure Boot (MokManager при перезагрузке)"
+        rm -f "$h"
+    fi
+fi
 exit 0  # установку из-за порядка загрузки не прерываем

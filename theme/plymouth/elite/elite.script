@@ -14,18 +14,37 @@ bg_image = bg_image.Scale(bg_image.GetWidth() * k, bg_image.GetHeight() * k);
 bg = Sprite(bg_image);
 bg.SetPosition((W - bg_image.GetWidth()) / 2, (H - bg_image.GetHeight()) / 2, -100);
 
-# --- корона: высота 16% экрана ---
-crown_image = Image("crown.png");
-crown_h = H * 0.16;
-crown_image = crown_image.Scale(crown_image.GetWidth() * crown_h / crown_image.GetHeight(), crown_h);
+# Корона и надпись заранее сглажены в нескольких высотах (crown-*.png, wordmark-*.png):
+# масштабирование Plymouth при сильном уменьшении теряет тонкие штрихи — буквы
+# «рассыпались» на пиксели. Берём ближайшую высоту не больше нужной и не масштабируем.
+# Имена файлов — строками: склейка строки с числом в Plymouth даёт «96.000000».
+fun pick_crown(want) {
+  if (want >= 240) return Image("crown-240.png");
+  if (want >= 176) return Image("crown-176.png");
+  if (want >= 144) return Image("crown-144.png");
+  if (want >= 128) return Image("crown-128.png");
+  if (want >= 112) return Image("crown-112.png");
+  return Image("crown-96.png");
+}
+fun pick_word(want) {
+  if (want >= 96) return Image("wordmark-96.png");
+  if (want >= 64) return Image("wordmark-64.png");
+  if (want >= 48) return Image("wordmark-48.png");
+  if (want >= 40) return Image("wordmark-40.png");
+  if (want >= 32) return Image("wordmark-32.png");
+  return Image("wordmark-24.png");
+}
+
+# --- корона: высота ~16% экрана ---
+crown_image = pick_crown(H * 0.16);
+crown_h = crown_image.GetHeight();
 crown = Sprite(crown_image);
 crown_y = H * 0.40 - crown_h / 2;
 crown.SetPosition((W - crown_image.GetWidth()) / 2, crown_y, 10);
 
 # --- надпись под короной ---
-word_image = Image("wordmark.png");
-word_h = H * 0.045;
-word_image = word_image.Scale(word_image.GetWidth() * word_h / word_image.GetHeight(), word_h);
+word_image = pick_word(H * 0.055);
+word_h = word_image.GetHeight();
 word = Sprite(word_image);
 word_y = crown_y + crown_h + H * 0.045;
 word.SetPosition((W - word_image.GetWidth()) / 2, word_y, 10);
@@ -41,7 +60,23 @@ bar_image = Image("bar.png");
 bar = Sprite();
 bar.SetPosition(bar_x, bar_y, 11);
 
+# --- выключение и перезагрузка: без полоски загрузки, с подписью ---
+# (иначе экран выключения не отличался от загрузки — казалось, что ПК включается)
+mode = Plymouth.GetMode();
+stopping = (mode == "shutdown" || mode == "reboot");
+if (stopping) {
+  track.SetOpacity(0);
+  if (mode == "reboot") {
+    if (H >= 1000) caption_image = Image("reboot-24.png"); else caption_image = Image("reboot-18.png");
+  } else {
+    if (H >= 1000) caption_image = Image("shutdown-24.png"); else caption_image = Image("shutdown-18.png");
+  }
+  caption = Sprite(caption_image);
+  caption.SetPosition((W - caption_image.GetWidth()) / 2, bar_y - caption_image.GetHeight() / 2, 10);
+}
+
 fun progress_callback(duration, progress) {
+  if (stopping) return;
   if (progress > 0.002)
     bar.SetImage(bar_image.Scale(bar_w * progress, bar_h));
 }
@@ -62,8 +97,10 @@ bullets = Sprite();
 fun display_normal_callback() {
   prompt.SetOpacity(0);
   bullets.SetOpacity(0);
-  track.SetOpacity(1);
-  bar.SetOpacity(1);
+  if (!stopping) {
+    track.SetOpacity(1);
+    bar.SetOpacity(1);
+  }
 }
 
 fun display_password_callback(text, count) {

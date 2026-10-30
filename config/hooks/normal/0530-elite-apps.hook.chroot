@@ -102,6 +102,11 @@ sed 's|^Exec=.*|Exec=sh -c "ls /sys/class/bluetooth/hci* >/dev/null 2>\&1 \&\& e
 grep -q '^Exec=sh -c "ls /sys/class/bluetooth' "$A"
 systemctl disable blueman-mechanism.service 2>/dev/null || true
 
+# DKMS-модули собрались под ядро образа: Wi-Fi Broadcom (wl), виртуальная камера GoPro
+for m in wl v4l2loopback; do
+  ls /lib/modules/*/updates/dkms/$m.ko* >/dev/null 2>&1 || { echo "нет модуля $m" >&2; exit 1; }
+done
+
 # настройки по умолчанию для gsettings (тёмная тема для программ, см. /etc/dconf/db/local.d)
 dconf update
 
