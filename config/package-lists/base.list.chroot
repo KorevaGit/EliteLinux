@@ -7,6 +7,8 @@ live-config-systemd
 user-setup
 sudo
 locales
+# hwclock: Calamares пишет время в часы платы (без него — предупреждение в журнале установки)
+util-linux-extra
 console-setup
 keyboard-configuration
 xorg
