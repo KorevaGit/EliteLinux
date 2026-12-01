@@ -68,8 +68,10 @@ if [ -e "$A" ]; then
   grep -q '^Exec=/usr/lib/elite/elitesip-autostart' "$A"
 fi
 
-# подписи в меню и на ярлыках: «EliteRec - аудиозапись», «EliteSIP - Телефония»
-for pair in "eliterec:EliteRec - аудиозапись" "elitesip:EliteSIP - Телефония"; do
+# подписи в меню и на ярлыках: «EliteRec - аудиозапись», «EliteSIP - Телефония»,
+# «EliteMic - шумоподавление» (EliteMic в «Избранном», значит, и на рабочем столе)
+for pair in "eliterec:EliteRec - аудиозапись" "elitesip:EliteSIP - Телефония" \
+            "elitemic:EliteMic - шумоподавление"; do
   A=/usr/share/applications/${pair%%:*}.desktop
   dpkg-divert --quiet --local --rename --add --divert "$A.elite-orig" "$A"
   # Exec через elite-no-sm: программы на Avalonia не отвечают менеджеру сеансов,

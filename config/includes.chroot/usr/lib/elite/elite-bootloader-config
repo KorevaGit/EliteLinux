@@ -10,10 +10,19 @@ if [ -d /sys/firmware/efi/efivars ]; then
     echo " * UEFI: ставим grub-efi из образа"
     mkdir -p "$T/tmp/elite-efi-debs"
     cp /usr/share/elite/efi-debs/*.deb "$T/tmp/elite-efi-debs/"
+    # shim-signed-common при установке зовёт update-secureboot-policy. На части ноутбуков
+    # (Lenovo) переменная SecureBoot читается с ошибкой ввода-вывода, скрипт решает, что
+    # Secure Boot включён, требует внести ключ DKMS и без экрана выходит с ошибкой — apt
+    # падал с кодом 100. Ответ «не отключать проверку» заранее: ключ DKMS вносит
+    # elite-efi-bootorder через mokutil.
+    echo "shim-signed-common shim/disable_secureboot boolean false" |
+        chroot "$T" debconf-set-selections
     # без --no-download: с ним apt не «скачивает» даже локальные .deb (код 100).
-    # Списков пакетов в системе нет, так что из сети он всё равно ничего не возьмёт.
+    # Без источников: иначе при подключённой сети apt брал те же версии из интернета,
+    # а без сети мог не найти их
     DEBIAN_FRONTEND=noninteractive chroot "$T" sh -c \
-        'apt-get -y install /tmp/elite-efi-debs/*.deb'
+        'apt-get -y -o Dir::Etc::SourceList=/dev/null -o Dir::Etc::SourceParts=/dev/null \
+             install /tmp/elite-efi-debs/*.deb'
     rm -rf "$T/tmp/elite-efi-debs"
 fi
 # пакеты для UEFI в установленной системе не нужны
