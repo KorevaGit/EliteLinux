@@ -19,4 +19,8 @@ fi
 # пакеты для UEFI в установленной системе не нужны
 rm -rf "$T/usr/share/elite/efi-debs"
 
+# каталог /boot/grub создают grub-install и postinst пакета grub-efi; в образе его нет
+# (grub-pc не ставится). На BIOS grub-mkconfig без него не может записать grub.cfg —
+# update-grub выходил с ошибкой, и Calamares в конце объявлял установку неудачной
+mkdir -p "$T/boot/grub"
 chroot "$T" /usr/sbin/update-grub

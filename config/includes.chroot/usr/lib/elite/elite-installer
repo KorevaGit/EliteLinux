@@ -16,4 +16,10 @@ xhost +si:localuser:root >/dev/null
 sudo DISPLAY="$DISPLAY" LANG=ru_RU.UTF-8 LC_ALL=ru_RU.UTF-8 LC_MESSAGES=ru_RU.UTF-8 LANGUAGE=ru QML_XHR_ALLOW_FILE_READ=1 QT_AUTO_SCREEN_SCALE_FACTOR=1 calamares
 xhost -si:localuser:root >/dev/null
 
+# журнал установки — на рабочий стол live-сессии: если установка не удалась, его можно
+# скопировать на другую флешку и разобрать причину (после удачной ПК уходит в перезагрузку)
+desk="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME")"
+mkdir -p "$desk"
+sudo cat /root/.cache/calamares/session.log > "$desk/журнал-установки.log" 2>/dev/null
+
 sudo mv /etc/fstab.orig.calamares /etc/fstab 2>/dev/null

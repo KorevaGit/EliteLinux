@@ -1,0 +1,100 @@
+/* EliteLinux: лёгкая глубина элементов, как у Spark и EliteSIP: у кнопок — блик по верхней
+ * кромке и короткая тень снизу (приподняты), у полей ввода — тень внутри (утоплены).
+ * Цвета @elite_depth_* задаёт build.sh отдельно для тёмной и светлой темы. Плоские кнопки
+ * (панель, заголовки, тулбары) остаются плоскими: у Colloid правила button.flat сильнее.
+ * Подсветка при наведении у Colloid — тоже box-shadow (inset 9999px), поэтому она
+ * повторена в каждом состоянии, иначе тень бы её затёрла. */
+
+button {
+  box-shadow: inset 0 1px @elite_depth_highlight,
+              inset 0 0 0 9999px transparent,
+              0 1px 1px @elite_depth_shadow,
+              0 1px 3px @elite_depth_shadow_soft;
+}
+button:hover {
+  box-shadow: inset 0 1px @elite_depth_highlight,
+              inset 0 0 0 9999px alpha(currentColor, 0.08),
+              0 1px 2px @elite_depth_shadow,
+              0 2px 6px @elite_depth_shadow_soft;
+}
+button:active,
+button:checked:active {
+  box-shadow: inset 0 1px 2px @elite_depth_shadow,
+              inset 0 0 0 9999px alpha(currentColor, 0.08),
+              0 0 0 transparent,
+              0 0 0 transparent;
+}
+button:focus {
+  box-shadow: inset 0 1px @elite_depth_highlight,
+              inset 0 0 0 9999px transparent,
+              0 1px 1px @elite_depth_shadow,
+              0 0 0 2px alpha(@theme_selected_bg_color, 0.35);
+}
+button:checked,
+button:checked:hover {
+  box-shadow: inset 0 1px @elite_depth_highlight_on_accent,
+              inset 0 0 0 9999px transparent,
+              0 1px 1px @elite_depth_shadow,
+              0 1px 3px @elite_depth_shadow_soft;
+}
+button:disabled,
+button:checked:disabled {
+  box-shadow: none;
+}
+
+/* поля ввода — чуть утоплены; рамка фокуса Colloid (2 px золотом) сохраняется */
+entry,
+spinbutton:not(.vertical) {
+  box-shadow: inset 0 1px 2px @elite_depth_inset,
+              inset 0 0 0 2px transparent;
+}
+entry:focus,
+spinbutton:not(.vertical):focus {
+  box-shadow: inset 0 1px 2px @elite_depth_inset,
+              inset 0 0 0 2px @theme_selected_bg_color;
+}
+entry:disabled,
+spinbutton:disabled,
+entry.flat,
+spinbutton entry,
+spinbutton button {
+  box-shadow: none;
+}
+
+/* главная кнопка («Сохранить», «Установить») — тоже приподнята; наведение, нажатие и фокус —
+ * свои цветные тени Colloid (их правила сильнее) */
+button.suggested-action,
+button.destructive-action {
+  box-shadow: inset 0 1px @elite_depth_highlight_on_accent,
+              0 1px 1px @elite_depth_shadow,
+              0 1px 3px @elite_depth_shadow_soft;
+}
+
+/* переключатель — как кнопка над дорожкой. Ползунок шкалы (scale slider) не трогаем:
+ * его золотое кольцо Colloid рисует тоже через box-shadow */
+switch slider {
+  box-shadow: inset 0 1px @elite_depth_highlight,
+              0 1px 2px @elite_depth_shadow,
+              0 2px 4px @elite_depth_shadow_soft;
+}
+
+/* меню «Пуск»: категории слева — плоские (у них своя подсветка фоном), а кнопки
+ * «Заблокировать экран», «Выключить», «Выйти» — приподнятые, как обычные кнопки */
+window#whiskermenu-window box.categories > button.radio,
+window#whiskermenu-window box.categories > button.radio:hover,
+window#whiskermenu-window box.categories > button.radio:checked {
+  box-shadow: none;
+}
+#whiskermenu-window button.command-button {
+  box-shadow: inset 0 1px @elite_depth_highlight,
+              0 1px 1px @elite_depth_shadow,
+              0 1px 3px @elite_depth_shadow_soft;
+}
+#whiskermenu-window button.command-button:hover {
+  box-shadow: inset 0 1px @elite_depth_highlight,
+              0 1px 2px @elite_depth_shadow,
+              0 2px 6px @elite_depth_shadow_soft;
+}
+#whiskermenu-window button.command-button:active {
+  box-shadow: inset 0 1px 2px @elite_depth_shadow;
+}

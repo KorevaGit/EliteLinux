@@ -43,11 +43,34 @@ rm -rf "$DIST" && mkdir -p "$DIST"
 # Кнопки окна в обычном (Windows-) стиле: свернуть/развернуть/закрыть справа
 "$WORK/colloid/install.sh" -d "$DIST" -n Elite -t default -c dark light --tweaks normal
 
-# дополнения EliteLinux (меню Whisker, панель) — в конец CSS обеих тем.
+# цвета глубины (theme/elite-depth.css) — как в Spark (supui.css): в тёмной теме тени
+# темнее и блик слабее, в светлой — тени графитовые и прозрачнее, блик ярче
+depth_colors() {
+  case "$1" in
+    Elite-Dark) cat <<'CSS'
+@define-color elite_depth_highlight rgba(255, 255, 255, 0.07);
+@define-color elite_depth_highlight_on_accent rgba(255, 255, 255, 0.28);
+@define-color elite_depth_shadow rgba(0, 0, 0, 0.45);
+@define-color elite_depth_shadow_soft rgba(0, 0, 0, 0.22);
+@define-color elite_depth_inset rgba(0, 0, 0, 0.35);
+CSS
+    ;;
+    Elite-Light) cat <<'CSS'
+@define-color elite_depth_highlight rgba(255, 255, 255, 0.60);
+@define-color elite_depth_highlight_on_accent rgba(255, 255, 255, 0.30);
+@define-color elite_depth_shadow rgba(23, 34, 57, 0.20);
+@define-color elite_depth_shadow_soft rgba(23, 34, 57, 0.08);
+@define-color elite_depth_inset rgba(23, 34, 57, 0.10);
+CSS
+    ;;
+  esac
+}
+
+# дополнения EliteLinux (меню Whisker, панель, глубина) — в конец CSS обеих тем.
 # И в gtk-dark.css: панель в тёмном режиме (dark-mode) грузит именно его
 for t in Elite-Dark Elite-Light; do
   for css in gtk.css gtk-dark.css; do
-    cat "${HERE}/elite-extra.css" >> "$DIST/$t/gtk-3.0/$css"
+    { cat "${HERE}/elite-extra.css"; depth_colors "$t"; cat "${HERE}/elite-depth.css"; } >> "$DIST/$t/gtk-3.0/$css"
   done
 done
 

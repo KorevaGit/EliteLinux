@@ -1,0 +1,16 @@
+#!/bin/sh
+# EliteLinux: grub-install для модуля bootloader Calamares (bootloader.conf, grubInstall).
+# Запускается внутри устанавливаемой системы с теми же ключами, что и grub-install.
+# На UEFI grub-install в конце пишет загрузочную запись в NVRAM (efibootmgr). Прошивки
+# части ноутбуков это запрещают или переполнены («No space left on device», «Input/output
+# error», «EFI variables are not supported»), и grub-install выходит с ошибкой, хотя
+# загрузчик уже скопирован. Тогда повторяем без записи в NVRAM: система грузится через
+# запасной путь EFI/BOOT/BOOTX64.EFI, а запись пробует добавить elite-efi-bootorder.
+grub-install "$@" && exit 0
+rc=$?
+case " $* " in
+    *" --target=x86_64-efi "*|*" --target=i386-efi "*) ;;
+    *) exit "$rc" ;;
+esac
+echo "EliteLinux: grub-install не записал загрузочную запись UEFI (код $rc), ставлю без NVRAM" >&2
+grub-install --no-nvram "$@"

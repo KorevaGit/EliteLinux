@@ -1,9 +1,14 @@
 #!/bin/sh
 # EliteLinux: пакеты загрузчика UEFI внутри образа — установка без интернета.
-# В образе стоит grub-pc (BIOS); grub-efi с ним конфликтует, поэтому ставить его в образ
-# нельзя — кладём .deb (с зависимостями и подписанными для Secure Boot) в
+# В образе стоят grub2-common и grub-pc-bin для BIOS. Пакеты UEFI
+# кладём в .deb (с зависимостями и подписанными для Secure Boot) в
 # /usr/share/elite/efi-debs, а установщик ставит их на UEFI-машинах (elite-bootloader-config).
 set -e
+# Проверяем содержимое Live-системы, а не инструменты контейнера сборки.
+# Иначе установка в режиме BIOS падает с кодом 127 на update-grub.
+test -x /usr/sbin/update-grub
+test -x /usr/sbin/grub-install
+test -f /usr/lib/grub/i386-pc/normal.mod
 # отдельный пустой кэш: в общем /var/cache/apt/archives лежат все пакеты образа
 D=/usr/share/elite/efi-debs
 mkdir -p "$D/partial"

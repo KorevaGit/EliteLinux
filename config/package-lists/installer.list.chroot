@@ -12,4 +12,8 @@ eject
 # раздел EFI (FAT32) и загрузчик UEFI без интернета
 dosfstools
 efibootmgr
+# update-grub/grub-install и модули BIOS нужны внутри Live-системы:
+# установщик копирует её на диск и настраивает загрузчик без сети.
+grub2-common
+grub-pc-bin
 rsync

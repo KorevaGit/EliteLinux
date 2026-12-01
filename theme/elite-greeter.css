@@ -22,3 +22,13 @@ menu menuitem {
 menu menuitem:hover {
   background-color: alpha(#d4b06a, 0.18);
 }
+
+/* окно входа — карточка, как в Spark: тень снизу (тема Colloid), блик сверху и тонкая
+ * светлая кромка, чтобы край читался на тёмном фоне. Кнопки и поле пароля приподняты /
+ * утоплены общими правилами elite-depth.css (тема экрана входа — копия Elite-Dark) */
+#login_window,
+#shutdown_dialog,
+#restart_dialog {
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.15), 0 3px 3px 0 rgba(0, 0, 0, 0.18), 0 3px 6px 0 rgba(0, 0, 0, 0.12),
+              inset 0 1px rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}

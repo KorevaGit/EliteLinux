@@ -27,6 +27,15 @@ amd64-microcode
 intel-microcode
 network-manager
 network-manager-gnome
+# Wi-Fi: NetworkManager подключается к сетям только через wpa_supplicant, а он у
+# network-manager в «Рекомендуемых» — с --apt-recommends false его в образе не было,
+# и Wi-Fi не работал ни на одном ноутбуке. Плюс таблица частот страны и iw для проверки
+wpasupplicant
+wireless-regdb
+iw
+# прошивки Wi-Fi MediaTek (MT7921/MT7922/MT7925 — частые в новых ноутбуках) и Marvell
+firmware-mediatek
+firmware-libertas
 pipewire
 pipewire-pulse
 wireplumber

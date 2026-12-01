@@ -23,21 +23,36 @@ fi
 # и при обновлениях GRUB Debian обновляет запасной путь сам (grub-install --force-extra-removable)
 echo "grub-efi-amd64 grub2/force_efi_extra_removable boolean true" | debconf-set-selections 2>/dev/null || true
 
-ours=$(efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\? EliteLinux.*/\1/p' | head -1)
-[ -n "$ours" ] || { echo "EliteLinux: записи UEFI EliteLinux нет" >&2; exit 0; }
+find_ours() {
+    efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\? EliteLinux.*/\1/p' | head -1
+}
+ours=$(find_ours)
+# записи нет — grub-install не смог её записать и поставил загрузчик без NVRAM
+# (elite-grub-install). Пробуем добавить сами; не вышло — грузимся через EFI/BOOT.
+if [ -z "$ours" ] && [ -e "$ESP/EliteLinux/shimx64.efi" ]; then
+    part=$(findmnt -no SOURCE /boot/efi)
+    disk=/dev/$(lsblk -no PKNAME "$part" | head -1)
+    num=$(cat "/sys/class/block/$(basename "$part")/partition" 2>/dev/null)
+    [ -n "$num" ] && efibootmgr -q -c -d "$disk" -p "$num" -L EliteLinux \
+        -l '\EFI\EliteLinux\shimx64.efi' 2>&1 || true
+    ours=$(find_ours)
+fi
+if [ -z "$ours" ]; then
+    echo "EliteLinux: записи UEFI EliteLinux нет, загрузка через EFI/BOOT" >&2
+else
+    # записи на разделы GPT, которых больше нет (если список разделов не виден — ничего не удаляем)
+    [ -n "$(ls /dev/disk/by-partuuid/ 2>/dev/null)" ] && efibootmgr -v | sed -n 's/^Boot\([0-9A-F]\{4\}\).*HD([0-9]*,GPT,\([0-9a-fA-F-]*\),.*/\1 \2/p' |
+    while read -r num uuid; do
+        [ "$num" = "$ours" ] && continue
+        ls /dev/disk/by-partuuid/ | grep -qix "$uuid" && continue
+        echo "EliteLinux: удаляю запись UEFI Boot$num (раздела $uuid нет)"
+        efibootmgr -q -b "$num" -B || true
+    done
 
-# записи на разделы GPT, которых больше нет (если список разделов не виден — ничего не удаляем)
-[ -n "$(ls /dev/disk/by-partuuid/ 2>/dev/null)" ] && efibootmgr -v | sed -n 's/^Boot\([0-9A-F]\{4\}\).*HD([0-9]*,GPT,\([0-9a-fA-F-]*\),.*/\1 \2/p' |
-while read -r num uuid; do
-    [ "$num" = "$ours" ] && continue
-    ls /dev/disk/by-partuuid/ | grep -qix "$uuid" && continue
-    echo "EliteLinux: удаляю запись UEFI Boot$num (раздела $uuid нет)"
-    efibootmgr -q -b "$num" -B || true
-done
-
-rest=$(efibootmgr | sed -n 's/^BootOrder: //p' | tr ',' '\n' | grep -vx "$ours" | paste -sd, -)
-efibootmgr -q -o "$ours${rest:+,$rest}" || echo "EliteLinux: порядок загрузки не записан" >&2
-efibootmgr | grep -E '^Boot(Current|Order)|EliteLinux'
+    rest=$(efibootmgr | sed -n 's/^BootOrder: //p' | tr ',' '\n' | grep -vx "$ours" | paste -sd, -)
+    efibootmgr -q -o "$ours${rest:+,$rest}" || echo "EliteLinux: порядок загрузки не записан" >&2
+    efibootmgr | grep -E '^Boot(Current|Order)|EliteLinux'
+fi
 
 # Secure Boot: модули DKMS (Wi-Fi Broadcom wl, виртуальная камера GoPro) подписаны ключом
 # DKMS, которого прошивка не знает, — без него они не загружаются. Ставим ключ в очередь на

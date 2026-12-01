@@ -25,6 +25,8 @@ zoom
 max
 anydesk
 elitesip
+# EliteMic — шумоподавление микрофона гарнитуры (виртуальный микрофон, значок в трее)
+elitemic
 # хранилище паролей (Secret Service): без него MAX падает при запуске
 # («libsecret unavailable»); хранилище создаётся открытым (elite-postinstall)
 gnome-keyring

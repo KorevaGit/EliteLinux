@@ -107,6 +107,15 @@ for m in wl v4l2loopback; do
   ls /lib/modules/*/updates/dkms/$m.ko* >/dev/null 2>&1 || { echo "нет модуля $m" >&2; exit 1; }
 done
 
+# службы обновлений EliteSIP, EliteRec и EliteMic: их postinst включает таймеры, только когда
+# работает systemd, а при сборке образа его нет — без этого программы не обновлялись
+for u in elitesip-updater eliterec-updater elitemic-updater; do
+  for k in timer path; do
+    [ -e "/usr/lib/systemd/system/$u.$k" ] && systemctl enable "$u.$k"
+  done
+done
+systemctl is-enabled --quiet elitemic-updater.timer
+
 # настройки по умолчанию для gsettings (тёмная тема для программ, см. /etc/dconf/db/local.d)
 dconf update
 

@@ -75,6 +75,13 @@ echo "127.0.1.1	$host" >> /etc/hosts
 # --- паспорт ПК ---
 mkdir -p /etc/elite
 /usr/lib/elite/elite-hwinfo > /etc/elite/hardware.txt || true
+# для разбора «нет Wi-Fi» и «не работает трекпад»: модели карт с драйверами и устройства ввода
+{
+    printf '\n--- Сетевые контроллеры (lspci -nnk) ---\n'
+    lspci -nnk | grep -A3 -iE 'network|ethernet|wireless'
+    printf '\n--- Устройства ввода ---\n'
+    sed -n 's/^N: Name=//p' /proc/bus/input/devices
+} >> /etc/elite/hardware.txt 2>/dev/null || true
 
 # --- убрать то, что нужно только установочной флешке ---
 rm -f /usr/share/applications/elite-installer.desktop /etc/xdg/autostart/elite-installer.desktop
