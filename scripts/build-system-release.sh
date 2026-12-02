@@ -1,0 +1,101 @@
+#!/bin/bash
+# Build the system package. With a signing key, also stage a channel release.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+version=${1:?version required}
+out=${2:?output directory required}
+track=${3:-}
+key=${4:-}
+[[ $version =~ ^[0-9]+(\.[0-9]+){1,3}$ ]] || exit 2
+if [[ -n $track || -n $key ]]; then
+    [[ ( $track == pilot || $track == stable ) && -f $key ]] || exit 2
+    out="$out/releases/elitelinux/$track"
+fi
+mkdir -p "$out"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+
+source="$root/config/includes.chroot"
+dest="$stage/package"
+mkdir -p "$dest/DEBIAN"
+files=(
+    usr/lib/elite/elite-linux-update usr/lib/elite/elite-linux-diagnostics
+    usr/lib/elite/elite-poweroff
+    usr/lib/elite/elite-printer-menu usr/lib/elite/elite-printer-queue
+    usr/lib/elite/elite-cleanup usr/lib/elite/elite-cleanup-menu usr/lib/elite/elite-cleanup-authorize
+    usr/share/applications/elite-cleanup.desktop usr/share/applications/elite-printer-menu.desktop
+    usr/share/polkit-1/actions/ru.elite.desktop-tools.policy
+    etc/dbus-1/system.d/elite-ondemand-discovery.conf
+    etc/X11/Xsession.d/90elite-disable-bell etc/X11/xorg.conf.d/41-elite-keyboard.conf
+    etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
+)
+for file in "${files[@]}"; do
+    mode=0644
+    [[ $file != usr/lib/elite/* ]] || mode=0755
+    install -Dm "$mode" "$source/$file" "$dest/$file"
+done
+for unit in "$root"/packaging/systemd/elitelinux-{update,diagnostics}.{timer,service}; do
+    install -Dm644 "$unit" "$dest/usr/lib/systemd/system/${unit##*/}"
+done
+# Provision the installed system once. Later packages preserve the local track and key.
+if [[ -n ${ELITELINUX_UPDATE_PUBLIC_KEY:-} ]]; then
+    factory_track=${ELITELINUX_UPDATE_TRACK:-stable}
+    [[ $factory_track == stable || $factory_track == pilot ]] || exit 2
+    factory="$dest/usr/share/elitelinux/update"
+    mkdir -p "$factory"
+    openssl pkey -pubin -in "$ELITELINUX_UPDATE_PUBLIC_KEY" -pubout -out "$factory/update-public.pem"
+    printf '{"inherit_elitesip":true,"track":"%s"}\n' "$factory_track" > "$factory/update.json"
+fi
+printf 'EliteLinux %s\n' "$version" > "$dest/etc/elite-release"
+cat > "$dest/DEBIAN/control" <<CONTROL
+Package: elitelinux-config
+Version: $version
+Architecture: all
+Maintainer: EliteLinux
+Depends: ca-certificates, openssl, python3, systemd-timesyncd | time-daemon, cups, cups-ipp-utils, pkexec, yad, libnotify-bin, x11-xserver-utils
+Description: EliteLinux system settings, diagnostics and update client
+CONTROL
+# Preserve changes an administrator made to the desktop and discovery policies.
+printf '/%s\n' "${files[@]}" | sed -n '/^\/etc\//p' > "$dest/DEBIAN/conffiles"
+cat > "$dest/DEBIAN/postinst" <<'POSTINST'
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    factory=/usr/share/elitelinux/update
+    if [ -f "$factory/update-public.pem" ] && [ -f "$factory/update.json" ]; then
+        install -d -m 0755 /etc/elite
+        for file in update-public.pem update.json; do
+            [ -e "/etc/elite/$file" ] || install -m 0644 "$factory/$file" "/etc/elite/$file"
+        done
+    fi
+    systemctl enable elitelinux-update.timer elitelinux-diagnostics.timer
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl start elitelinux-update.timer elitelinux-diagnostics.timer
+    fi
+fi
+POSTINST
+chmod 0755 "$dest/DEBIAN/postinst"
+name="elitelinux-config_${version}_all.deb"
+dpkg-deb --root-owner-group --build "$dest" "$out/$name"
+if [[ -n $track ]]; then
+    python3 - "$out/$name" "$version" "$track" "$stage/payload" <<'PY'
+import hashlib, json, pathlib, sys
+package, version, track, output = sys.argv[1:]
+data = pathlib.Path(package).read_bytes()
+pathlib.Path(output).write_text(json.dumps({
+    "format": 1, "product": "elitelinux", "track": track,
+    "version": version, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+}, separators=(",", ":")))
+PY
+    openssl pkeyutl -sign -inkey "$key" -rawin -in "$stage/payload" -out "$stage/signature"
+    python3 - "$stage" "$out/current.json" <<'PY'
+import base64, json, pathlib, sys
+stage, output = map(pathlib.Path, sys.argv[1:])
+output.write_text(json.dumps({
+    name: base64.b64encode((stage / name).read_bytes()).decode()
+    for name in ("payload", "signature")
+}) + "\n")
+PY
+fi

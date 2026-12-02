@@ -1,0 +1,16 @@
+[Unit]
+Description=Install verified EliteLinux updates from eliteupdate
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/elite/update.json
+ConditionPathExists=/etc/elite/update-public.pem
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/lib/elite/elite-linux-update
+StateDirectory=elitelinux-update
+StateDirectoryMode=0700
+UMask=0077
+Environment=DEBIAN_FRONTEND=noninteractive
+TimeoutStartSec=20min

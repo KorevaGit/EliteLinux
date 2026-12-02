@@ -1,0 +1,14 @@
+[Unit]
+Description=Prepare system diagnostics for EliteLinux support
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/elite/elite-linux-diagnostics
+RuntimeDirectory=elitelinux-diagnostics
+RuntimeDirectoryPreserve=yes
+UMask=0077
+TimeoutStartSec=90
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

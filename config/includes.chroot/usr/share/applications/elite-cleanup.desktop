@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Очистить профиль пользователя
+Comment=Очистить личные файлы и данные приложений текущего пользователя
+Exec=/usr/lib/elite/elite-cleanup-menu
+Icon=user-trash
+Terminal=true
+Categories=System;

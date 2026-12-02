@@ -9,6 +9,8 @@ sudo
 locales
 # hwclock: Calamares пишет время в часы платы (без него — предупреждение в журнале установки)
 util-linux-extra
+# Синхронизация после появления сети, в том числе после офлайн-установки.
+systemd-timesyncd
 console-setup
 keyboard-configuration
 xorg

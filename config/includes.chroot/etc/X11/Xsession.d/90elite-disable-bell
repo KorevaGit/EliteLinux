@@ -1,0 +1,4 @@
+# Mute the X11 system bell. Keep notification popups and application audio.
+if [ -n "${DISPLAY:-}" ] && command -v xset >/dev/null 2>&1; then
+    xset b off >/dev/null 2>&1 || :
+fi

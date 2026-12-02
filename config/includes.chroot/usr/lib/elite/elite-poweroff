@@ -1,0 +1,10 @@
+#!/bin/sh
+# Ask logind to power off before the desktop session exits. Respect its authorization
+# and inhibitors, and keep the session open if the request fails.
+if error=$(/usr/bin/busctl --system --allow-interactive-authorization=yes call org.freedesktop.login1 \
+    /org/freedesktop/login1 org.freedesktop.login1.Manager PowerOff b true 2>&1); then
+    exit 0
+fi
+printf '%s\n' "$error" >&2
+/usr/bin/notify-send --urgency=critical 'Не удалось выключить компьютер' "$error"
+exit 1

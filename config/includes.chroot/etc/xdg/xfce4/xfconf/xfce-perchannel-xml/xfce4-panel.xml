@@ -60,6 +60,7 @@
       <!-- «Диспетчер настроек» есть в категории «Настройки»; внизу — блокировка, выключение, выход -->
       <property name="show-command-settings" type="bool" value="false"/>
       <property name="show-command-shutdown" type="bool" value="true"/>
+      <property name="command-shutdown" type="string" value="/usr/lib/elite/elite-poweroff"/>
       <property name="show-command-switchuser" type="bool" value="false"/>
       <property name="show-command-hibernate" type="bool" value="false"/>
       <property name="favorites" type="array">

@@ -1,0 +1,42 @@
+#!/usr/bin/python3
+"""Publish a small allowlisted system snapshot for the EliteSIP support archive."""
+from datetime import datetime, timezone
+import json
+import re
+from pathlib import Path
+import subprocess
+
+UNITS = ("elitelinux-update.service", "systemd-timesyncd.service", "cups.service",
+         "NetworkManager.service", "apt-daily-upgrade.service")
+REPORT = Path("/run/elitelinux-diagnostics/system.txt")
+
+
+def run(*args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=5).stdout
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+lines = [datetime.now(timezone.utc).isoformat(), Path("/etc/elite-release").read_text().strip()]
+lines.append(run("timedatectl", "show", "-p", "NTP", "-p", "NTPSynchronized"))
+for unit in UNITS:
+    lines += [unit, run("systemctl", "show", unit, "-p", "ActiveState", "-p", "SubState", "-p", "Result")]
+    events = run("journalctl", "--quiet", "--no-pager", "--output=json",
+                 "--output-fields=PRIORITY,MESSAGE_ID,__REALTIME_TIMESTAMP",
+                 "--unit", unit, "--since", "-2 hours", "--lines=60")
+    for event in events.splitlines():
+        fields = json.loads(event)
+        # Keep event time, severity and event type. Omit messages, names and identifiers.
+        micros = int(fields["__REALTIME_TIMESTAMP"])
+        when = datetime.fromtimestamp(micros / 1_000_000, timezone.utc).isoformat()
+        raw_priority = fields.get("PRIORITY")
+        raw_id = fields.get("MESSAGE_ID")
+        priority = raw_priority if isinstance(raw_priority, str) and re.fullmatch(r"[0-7]", raw_priority) else "-"
+        message_id = raw_id if isinstance(raw_id, str) and re.fullmatch(r"[0-9a-f]{32}", raw_id) else "-"
+        lines.append(f"{when} priority={priority} event={message_id}")
+
+pending = REPORT.with_suffix(".tmp")
+pending.write_text("\n".join(lines) + "\n")
+pending.chmod(0o644)
+pending.replace(REPORT)

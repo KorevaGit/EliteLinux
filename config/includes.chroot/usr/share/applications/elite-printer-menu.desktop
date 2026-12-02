@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Добавить сетевой принтер
+Exec=/usr/lib/elite/elite-printer-menu
+Icon=printer
+Terminal=false
+Categories=System;

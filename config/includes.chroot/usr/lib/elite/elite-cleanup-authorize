@@ -1,0 +1,3 @@
+#!/bin/sh
+# polkit authorizes this menu action. The cleanup itself runs in the desktop session.
+[ "$(id -u)" -eq 0 ] && [ "$#" -eq 0 ] && [ -n "${PKEXEC_UID:-}" ]

@@ -8,5 +8,6 @@ f=/usr/lib/os-release
 # --no-rename + копия: файл из Essential-пакета не должен пропадать ни на миг
 dpkg-divert --quiet --local --no-rename --add --divert "$f.debian" "$f"
 cp -p "$f" "$f.debian"
-sed -i -e 's/^PRETTY_NAME=.*/PRETTY_NAME="EliteLinux 1.0 (Debian 13)"/' "$f"
+version=$(sed -n 's/^EliteLinux //p' /etc/elite-release)
+sed -i -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"EliteLinux $version (Debian 13)\"/" "$f"
 grep -q '^PRETTY_NAME="EliteLinux' "$f"

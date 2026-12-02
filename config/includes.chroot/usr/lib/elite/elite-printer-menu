@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+export NO_AT_BRIDGE=1
+helper=/usr/lib/elite/elite-printer-queue
+if ! printers=$(pkexec "$helper" list); then
+    yad --error --text='Сетевые IPP-принтеры не найдены или поиск недоступен.'
+    exit 1
+fi
+mapfile -t rows <<< "$printers"
+uri=$(yad --list --title='Добавить сетевой принтер' --width=680 --height=360 \
+    --column='Адрес принтера' --print-column=1 --separator='' --no-markup -- "${rows[@]}") || exit 0
+[[ -n "$uri" ]] || exit 0
+if pkexec "$helper" add "$uri"; then
+    notify-send -i printer 'Сетевой принтер добавлен' "$uri"
+else
+    yad --error --text='Не удалось добавить принтер. Проверьте сеть и поддержку IPP Everywhere.'
+    exit 1
+fi

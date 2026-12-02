@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Очистка текущего профиля из меню EliteLinux (XFCE).
+set -euo pipefail
+[[ $EUID -ne 0 ]] || { echo 'Запускайте без sudo из терминала очищаемого пользователя.'; exit 1; }
+for cmd in python3 xdg-user-dir; do
+  command -v "$cmd" >/dev/null || { echo "Не найдена команда: $cmd"; exit 1; }
+done
+exec python3 - <<'PY'
+import os, sys, pathlib, subprocess, shutil, datetime, re
+H = pathlib.Path.home().resolve()
+config = pathlib.Path(os.environ.get('XDG_CONFIG_HOME', H / '.config'))
+data = pathlib.Path(os.environ.get('XDG_DATA_HOME', H / '.local/share'))
+cache = pathlib.Path(os.environ.get('XDG_CACHE_HOME', H / '.cache'))
+for directory in (config, data, cache):
+    if H not in directory.resolve().parents:
+        sys.exit('Каталог XDG находится вне домашней папки: ' + str(directory))
+base = data / 'elitesip-pc-cleanup'
+if H not in base.resolve().parents:
+    sys.exit('Каталог журнала находится вне домашней папки.')
+base.mkdir(parents=True, exist_ok=True)
+log = base / ('cleanup-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S') + '.log')
+errors = []
+def report(s):
+    print(s, flush=True)
+    with log.open('a', encoding='utf-8') as f: f.write(str(datetime.datetime.now()) + ' ' + s + '\n')
+def run(args):
+    return subprocess.run(args, text=True, capture_output=True)
+def remove(p):
+    p = pathlib.Path(p)
+    if not p.exists() and not p.is_symlink(): return
+    if p.parent.resolve() != H and H not in p.parent.resolve().parents:
+        report('Пропущен путь вне домашней папки: ' + str(p)); return
+    # Only explicit user-owned locations; never follow directory symlinks.
+    if p.resolve() in (H, pathlib.Path('/'), config.resolve(), data.resolve(), cache.resolve()):
+        raise RuntimeError('Недопустимая цель: ' + str(p))
+    try:
+        if p.is_dir() and not p.is_symlink(): shutil.rmtree(p)
+        else: p.unlink()
+        report('Удалено: ' + str(p))
+    except Exception as e:
+        errors.append(str(p)); report('ОШИБКА: ' + str(e))
+def contents(p, desktop=False):
+    if not p.exists(): return
+    if H not in p.resolve().parents or p.is_symlink():
+        report('Пропущен небезопасный путь: ' + str(p)); return
+    for child in p.iterdir():
+        # Path.is_relative_to is only available in Python 3.9+.
+        # relative_to with ValueError handling also works on older Mint releases.
+        try:
+            base.resolve().relative_to(child.resolve())
+        except ValueError:
+            pass
+        else:
+            continue
+        if desktop and (child.name.startswith('.') or child.suffix == '.desktop'): continue
+        name = re.sub(r'[^\w]', '', child.name.lower()).replace('обс','obs')
+        recording = re.search(r'запис|запесь|запсиь|зпись|запсь|recor|rekord', name) or name == 'obs'
+        if desktop and child.is_dir() and not child.is_symlink() and recording:
+            contents(child); report('Сохранена пустая папка: ' + str(child))
+        else: remove(child)
+def xdg(kind):
+    r = run(['xdg-user-dir', kind]); return pathlib.Path(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+
+desktop_env = os.environ.get('XDG_CURRENT_DESKTOP','').lower()
+if 'cinnamon' in desktop_env: desktop_type = 'cinnamon'
+elif 'xfce' in desktop_env: desktop_type = 'xfce'
+else: sys.exit('Не удалось определить Cinnamon/XFCE. Запустите в локальном графическом сеансе.')
+required = 'gsettings' if desktop_type == 'cinnamon' else 'xfconf-query'
+if not shutil.which(required): sys.exit('Не найдена команда ' + required)
+wallpaper = pathlib.Path('/usr/share/backgrounds/elite/elite-desktop.png')
+if not wallpaper.is_file(): sys.exit('Не найдены обои EliteLinux.')
+print('Пользователь: ' + os.environ.get('USER','') + '\nПрофиль: ' + str(H))
+print('БЕЗВОЗВРАТНО: Загрузки, Документы, файлы рабочего стола, снимки экрана,')
+print('профили браузеров и мессенджеров, история недавних файлов и Корзина.')
+print('Сохраните работу: приложения будут закрыты. Удаление синхронизируемых папок может попасть в облако.')
+print('Для очистки введите имя пользователя ' + os.environ.get('USER','') + ': ', end='', flush=True)
+with open('/dev/tty','r') as tty:
+    answer = tty.readline().strip()
+if not answer or answer != os.environ.get('USER'): sys.exit('Отменено.')
+report('Начало очистки: ' + str(H))
+apps = ['chrome','chromium','chromium-browser','brave','brave-browser','vivaldi-bin','yandex_browser','opera','firefox','librewolf','waterfox','telegram-desktop','Telegram','MAX','max']
+for app in apps:
+    subprocess.run(['pkill','-TERM','-u',str(os.getuid()),'-x',app], stderr=subprocess.DEVNULL)
+import time
+time.sleep(2)
+for app in apps:
+    subprocess.run(['pkill','-KILL','-u',str(os.getuid()),'-x',app], stderr=subprocess.DEVNULL)
+for kind in ('DOWNLOAD','DOCUMENTS','DESKTOP'):
+    p = xdg(kind)
+    if p: contents(p, kind == 'DESKTOP')
+pictures = xdg('PICTURES')
+if pictures and pictures != H:
+    for name in ('Screenshots','Снимки экрана'): contents(pictures / name)
+for root in (config, cache):
+    for name in ('google-chrome','chromium','BraveSoftware','vivaldi','yandex-browser','opera','mozilla','librewolf','waterfox'):
+        remove(root / name)
+for name in ('.mozilla','.librewolf','.waterfox'): remove(H / name)
+# Explicit data folders only; never remove /opt, /usr, binaries or entire app containers.
+for root in (config, data, cache):
+    for name in ('TelegramDesktop/tdata','MAX','max','Max','ru.oneme.app','oneme'):
+        remove(root / name)
+for appid in ('org.mozilla.firefox','org.chromium.Chromium','com.google.Chrome','com.brave.Browser','com.vivaldi.Vivaldi','org.telegram.desktop'):
+    container = H / '.var/app' / appid
+    for name in ('config','cache','data'): remove(container / name)
+remove(data / 'recently-used.xbel')
+remove(data / 'recently-used.xbel.bak')
+remove(cache / 'thumbnails')
+contents(data / 'Trash/files'); contents(data / 'Trash/info')
+if desktop_type == 'cinnamon':
+    commands = [['gsettings','set','org.cinnamon.desktop.background','picture-uri',wallpaper.as_uri()],
+                ['gsettings','set','org.cinnamon.desktop.background','picture-options','zoom']]
+else:
+    props = run(['xfconf-query','-c','xfce4-desktop','-l'])
+    commands = [['xfconf-query','-c','xfce4-desktop','-p',p,'-s',str(wallpaper)]
+                for p in props.stdout.splitlines() if p.endswith('/last-image') or p.endswith('/image-path')]
+    if not commands: errors.append('XFCE: не найдены свойства обоев')
+for command in commands:
+    r = run(command)
+    if r.returncode: errors.append(r.stderr); report('ОШИБКА обоев: ' + r.stderr)
+report('Завершено. Ошибок: ' + str(len(errors)) + '. Журнал: ' + str(log))
+print('Переоткройте файловый менеджер. Обработан только профиль ' + str(H))
+sys.exit(1 if errors else 0)
+PY

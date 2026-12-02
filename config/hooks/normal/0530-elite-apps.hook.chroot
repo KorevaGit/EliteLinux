@@ -39,17 +39,19 @@ done
 systemctl enable preload.service 2>/dev/null || true
 systemctl enable elite-cups-pdf.service
 
-# сетевые принтеры: cups-browsed сам находит их (mDNS/DNS-SD — IPP Everywhere, AirPrint,
-# общие принтеры других ПК) и добавляет в список без драйверов и без уведомлений
-C=/etc/cups/cups-browsed.conf
-sed -i -e '/^\(BrowseRemoteProtocols\|CreateIPPPrinterQueues\|CreateRemoteCUPSPrinterQueues\) /d' "$C"
-cat >> "$C" <<'CONF'
-# EliteLinux: сетевые принтеры добавляются автоматически
-BrowseRemoteProtocols dnssd cups
-CreateIPPPrinterQueues Driverless
-CreateRemoteCUPSPrinterQueues Yes
-CONF
-systemctl enable cups-browsed.service
+# Установленная система синхронизирует время, как только доступен NTP.
+systemctl enable systemd-timesyncd.service
+systemctl enable elitelinux-update.timer elitelinux-diagnostics.timer
+
+# Отключить автоматические сетевые очереди, в том числе при сборке со старым кэшем.
+systemctl mask cups-browsed.service
+sed -i -E 's/^[[:space:]]*Browsing[[:space:]].*/Browsing No/I' /etc/cups/cupsd.conf
+grep -qx 'Browsing No' /etc/cups/cupsd.conf
+
+chmod 0755 /usr/lib/elite/elite-printer-menu /usr/lib/elite/elite-printer-queue \
+    /usr/lib/elite/elite-cleanup-menu /usr/lib/elite/elite-cleanup-authorize /usr/lib/elite/elite-cleanup \
+    /usr/lib/elite/elite-poweroff /usr/lib/elite/elite-linux-update \
+    /usr/lib/elite/elite-linux-diagnostics
 
 # пароль AnyDesk для установщика — только root
 [ -e /etc/elite/anydesk-password ] && chmod 600 /etc/elite/anydesk-password || true

@@ -6,7 +6,7 @@ set -euo pipefail
 # --- язык, раскладка, часовой пояс ---
 sed -i 's/^# *ru_RU.UTF-8 UTF-8/ru_RU.UTF-8 UTF-8/; s/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
 locale-gen
-update-locale LANG=ru_RU.UTF-8
+update-locale LANG=ru_RU.UTF-8 LANGUAGE=ru:en
 cat > /etc/default/keyboard <<'KBD'
 XKBMODEL="pc105"
 XKBLAYOUT="us,ru"
@@ -30,7 +30,7 @@ rm -f /etc/elite/accounts
 mkdir -p /var/lib/AccountsService/icons /var/lib/AccountsService/users
 for u in manager eliteadmin; do
     cp "/usr/share/pixmaps/elite-avatar-$u.png" "/var/lib/AccountsService/icons/$u"
-    printf '[User]\nIcon=/var/lib/AccountsService/icons/%s\nSystemAccount=false\n' "$u" \
+    printf '[User]\nIcon=/var/lib/AccountsService/icons/%s\nSystemAccount=false\nLanguage=ru_RU.UTF-8\n' "$u" \
         > "/var/lib/AccountsService/users/$u"
     cp "/usr/share/pixmaps/elite-avatar-$u.png" "/home/$u/.face"
     chown "$u:$u" "/home/$u/.face"

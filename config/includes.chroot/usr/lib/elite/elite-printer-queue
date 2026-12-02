@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+
+list_printers() {
+    # Ограничиваем поиск сетевыми IPP/IPPS, без служб текущего ПК.
+    /usr/bin/ippfind -T 3 _ipp._tcp _ipps._tcp --remote --print |
+        LC_ALL=C /usr/bin/grep -E '^ipps?://[^/@[:space:][:cntrl:]]+/[^[:space:][:cntrl:]]*$' |
+        LC_ALL=C /usr/bin/sort -u
+}
+
+(( EUID == 0 )) || exit 1
+case ${1:-} in
+    list)
+        (( $# == 1 )) || exit 2
+        list_printers
+        ;;
+    add)
+        (( $# == 2 )) || exit 2
+        uri=$2
+        printers=$(list_printers)
+        /usr/bin/grep -Fxq -- "$uri" <<< "$printers" || exit 1
+        hash=$(printf '%s' "$uri" | /usr/bin/sha256sum)
+        name="network-${hash:0:16}"
+        if /usr/bin/lpstat -h /run/cups/cups.sock -p "$name" >/dev/null 2>&1; then
+            exit 0
+        fi
+        exec /usr/sbin/lpadmin -h /run/cups/cups.sock -p "$name" -E -v "$uri" -m everywhere \
+            -D "$uri" -o printer-is-shared=false
+        ;;
+    *) exit 2 ;;
+esac

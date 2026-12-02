@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Собирает ISO EliteLinux. live-build работает в контейнере Debian 13 (нужен docker),
 # поэтому собирать можно с любого хоста и без sudo.
-# Результат: elitelinux-1.0-amd64.hybrid.iso в корне проекта, лог — build.log.
+# Результат: elitelinux-<версия>-amd64.hybrid.iso в корне проекта, лог — build.log.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VERSION="$(sed -n 's/^EliteLinux //p' "$ROOT/config/includes.chroot/etc/elite-release")"
 
 "${ROOT}/theme/stage.sh"
 "${ROOT}/scripts/prepare-packages.sh"
+ELITELINUX_UPDATE_PUBLIC_KEY="${ELITELINUX_UPDATE_PUBLIC_KEY:-${ROOT}/secrets/eliteupdate-public.pem}" \
+  "${ROOT}/scripts/build-system-release.sh" "$VERSION" "${ROOT}/config/packages.chroot"
 
 # учётки для установщика (логины и хэши паролей) — секрет вне репозитория;
 # в образ кладём только на время сборки
