@@ -56,6 +56,7 @@ sane-utils
 simple-scan
 gvfs
 gvfs-backends
+samba-common
 udisks2
 ntfs-3g
 exfatprogs

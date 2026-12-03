@@ -48,3 +48,6 @@ QToolTip {
     color: #f2f3f5;
     padding: 5px;
 }
+
+/* The slideshow and log share the same borderless viewport. */
+#slideshow QTabWidget::pane { border: none; background-color: #20242a; }

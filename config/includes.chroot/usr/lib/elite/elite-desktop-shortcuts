@@ -7,7 +7,8 @@
 # Удалённые пользователем ярлыки заново не появляются (метка).
 set -u
 MARK="${XDG_CONFIG_HOME:-$HOME/.config}/elite/desktop-shortcuts-done"
-[ -e "$MARK" ] && exit 0
+CLEANUP_MARK="${MARK}-1.0.3"
+[ -e "$MARK" ] && [ -e "$CLEANUP_MARK" ] && exit 0
 
 # при первом входе xdg-user-dirs может ещё не создать «Рабочий стол» — создаём сами
 xdg-user-dirs-update 2>/dev/null || true
@@ -15,10 +16,21 @@ DESK="$(xdg-user-dir DESKTOP 2>/dev/null)"
 [ -n "$DESK" ] && [ "$DESK" != "$HOME" ] || exit 0
 mkdir -p "$DESK"
 
+if [ ! -e "$CLEANUP_MARK" ]; then
+    for name in thunar.desktop elite-sound.desktop; do
+        if [ -f "$DESK/$name" ] && cmp -s "$DESK/$name" "/usr/share/applications/$name"; then
+            rm -- "$DESK/$name" || exit 1
+        fi
+    done
+    mkdir -p "$(dirname "$MARK")" && touch "$CLEANUP_MARK"
+fi
+[ -e "$MARK" ] && exit 0
+
 favorites=$(xfconf-query -c xfce4-panel -p /plugins/plugin-1/favorites 2>/dev/null \
     | grep '\.desktop$')
 
 for name in $favorites; do
+    case "$name" in thunar.desktop|elite-sound.desktop) continue ;; esac
     for dir in "$HOME/.local/share/applications" /usr/local/share/applications /usr/share/applications; do
         src="$dir/$name"
         [ -e "$src" ] || continue

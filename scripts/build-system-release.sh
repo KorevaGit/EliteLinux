@@ -21,6 +21,7 @@ dest="$stage/package"
 mkdir -p "$dest/DEBIAN"
 files=(
     etc/xdg/mimeapps.list
+    usr/lib/elite/elite-desktop-shortcuts
     usr/lib/elite/elite-linux-update usr/lib/elite/elite-linux-diagnostics
     usr/lib/elite/elite-network-health usr/lib/elite/elite-software-dispatch usr/lib/elite/elite-software-control usr/lib/elite/elite-software-enroll
     usr/lib/elite/elite-poweroff
@@ -30,7 +31,7 @@ files=(
     usr/share/applications/elite-cleanup.desktop usr/share/applications/elite-printer-menu.desktop
     usr/share/polkit-1/actions/ru.elite.desktop-tools.policy
     etc/dbus-1/system.d/elite-ondemand-discovery.conf
-    etc/X11/Xsession.d/90elite-disable-bell etc/X11/xorg.conf.d/41-elite-keyboard.conf
+    etc/X11/Xsession.d/90elite-disable-bell etc/X11/xorg.conf.d/40-elite-touchpad.conf etc/X11/xorg.conf.d/41-elite-keyboard.conf
     etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
     etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-notifyd.xml
     etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
@@ -61,7 +62,7 @@ Package: elitelinux-config
 Version: $version
 Architecture: all
 Maintainer: EliteLinux
-Depends: ca-certificates, curl, openssl, python3, systemd-timesyncd | time-daemon, cups, cups-ipp-utils, gdebi, python3-cups, printer-driver-all-enforce, pkexec, yad, alsa-utils, pavucontrol, pulseaudio-utils, python3-gi, gir1.2-gtk-3.0, libnotify-bin, x11-xserver-utils
+Depends: ca-certificates, curl, openssl, python3, systemd-timesyncd | time-daemon, cups, cups-ipp-utils, gdebi, python3-cups, gvfs-backends, avahi-daemon, libnss-mdns, samba-common, printer-driver-all-enforce, pkexec, yad, alsa-utils, pavucontrol, pulseaudio-utils, python3-gi, gir1.2-gtk-3.0, libnotify-bin, x11-xserver-utils
 Replaces: xfce4-settings, lxqt-branding-debian
 Description: EliteLinux system settings, diagnostics and update client
 CONTROL
