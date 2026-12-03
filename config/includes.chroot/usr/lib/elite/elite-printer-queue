@@ -93,12 +93,12 @@ def available_name(name):
 
 
 def info(queues):
-    return [{"id": name, "name": data.get("printer-info") or name,
-             "state": data.get("printer-state", 0), "editable": name != "PDF"
-             and not data.get("device-uri", "").startswith("cups-pdf:"),
-             "connection": {"usb": "USB", "ipp": "IPP", "ipps": "IPPS",
-                            "cups-pdf": "PDF"}.get(urlsplit(data.get("device-uri", "")).scheme, "CUPS")}
-            for name, data in sorted(queues.items(), key=lambda item: (item[1].get("printer-info") or item[0]).casefold())]
+    return [{"id": name, "name": data.get("printer-info") or name, "editable": True,
+             "state": data.get("printer-state", 0),
+             "connection": {"usb": "USB", "ipp": "IPP", "ipps": "IPPS"}
+                          .get(urlsplit(data.get("device-uri", "")).scheme, "CUPS")}
+            for name, data in sorted(queues.items(), key=lambda item: (item[1].get("printer-info") or item[0]).casefold())
+            if not data.get("device-uri", "").startswith("cups-pdf:")]
 
 
 def modify(action, args):

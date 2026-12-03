@@ -37,7 +37,6 @@ for unit in ModemManager.service man-db.timer e2scrub_all.timer \
 done
 # preload — предзагрузка часто используемых программ в память
 systemctl enable preload.service 2>/dev/null || true
-systemctl enable elite-cups-pdf.service
 
 # Установленная система синхронизирует время, как только доступен NTP.
 systemctl enable systemd-timesyncd.service
