@@ -62,6 +62,7 @@ Version: $version
 Architecture: all
 Maintainer: EliteLinux
 Depends: ca-certificates, curl, openssl, python3, systemd-timesyncd | time-daemon, cups, cups-ipp-utils, gdebi, python3-cups, printer-driver-all-enforce, pkexec, yad, alsa-utils, pavucontrol, pulseaudio-utils, python3-gi, gir1.2-gtk-3.0, libnotify-bin, x11-xserver-utils
+Replaces: xfce4-settings, lxqt-branding-debian
 Description: EliteLinux system settings, diagnostics and update client
 CONTROL
 # Preserve changes an administrator made to the desktop and discovery policies.
