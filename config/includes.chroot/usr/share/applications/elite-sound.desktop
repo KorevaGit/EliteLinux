@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Звук
+Comment=Выбрать аудиовыход и микрофон
+Exec=/usr/lib/elite/elite-sound
+Icon=multimedia-volume-control
+Terminal=false
+Categories=Settings;HardwareSettings;

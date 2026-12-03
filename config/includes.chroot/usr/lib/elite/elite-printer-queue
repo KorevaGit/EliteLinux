@@ -1,31 +1,167 @@
-#!/bin/bash
-set -euo pipefail
+#!/usr/bin/python3
+"""Manage local CUPS queues for an active desktop session authorized by polkit."""
+import fcntl
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from urllib.parse import unquote, urlsplit
 
-list_printers() {
-    # Ограничиваем поиск сетевыми IPP/IPPS, без служб текущего ПК.
-    /usr/bin/ippfind -T 3 _ipp._tcp _ipps._tcp --remote --print |
-        LC_ALL=C /usr/bin/grep -E '^ipps?://[^/@[:space:][:cntrl:]]+/[^[:space:][:cntrl:]]*$' |
-        LC_ALL=C /usr/bin/sort -u
-}
+import cups
 
-(( EUID == 0 )) || exit 1
-case ${1:-} in
-    list)
-        (( $# == 1 )) || exit 2
-        list_printers
-        ;;
-    add)
-        (( $# == 2 )) || exit 2
-        uri=$2
-        printers=$(list_printers)
-        /usr/bin/grep -Fxq -- "$uri" <<< "$printers" || exit 1
-        hash=$(printf '%s' "$uri" | /usr/bin/sha256sum)
-        name="network-${hash:0:16}"
-        if /usr/bin/lpstat -h /run/cups/cups.sock -p "$name" >/dev/null 2>&1; then
-            exit 0
-        fi
-        exec /usr/sbin/lpadmin -h /run/cups/cups.sock -p "$name" -E -v "$uri" -m everywhere \
-            -D "$uri" -o printer-is-shared=false
-        ;;
-    *) exit 2 ;;
-esac
+SOCKET = "/run/cups/cups.sock"
+
+
+def run(*args, timeout=12, allowed=(0,)):
+    result = subprocess.run(args, capture_output=True, text=True, timeout=timeout,
+                            env={"PATH": "/usr/sbin:/usr/bin", "LC_ALL": "C.UTF-8"})
+    if result.returncode not in allowed:
+        raise ValueError(result.stderr.strip()[:400] or "Команда CUPS завершилась с ошибкой.")
+    return result.stdout
+
+
+def search_ipp(expression):
+    output = run("/usr/bin/ippfind", "-T", "2", "_ipp._tcp", "_ipps._tcp", expression,
+                 "--exec", "/usr/bin/printf", r"%s\t%s\n", "{service_uri}", "{service_name}", ";",
+                 allowed=(0, 1))
+    for line in output.splitlines():
+        uri, sep, title = line.partition("\t")
+        if not sep or any(c.isspace() or ord(c) < 32 for c in uri):
+            continue
+        try:
+            address = urlsplit(uri)
+            port = address.port
+        except ValueError:
+            continue
+        if (address.scheme not in ("ipp", "ipps") or not address.hostname or not address.path
+                or address.username is not None or address.fragment):
+            continue
+        if expression == "--local":
+            # ipp-usb normally listens only on loopback, at ports 60000–65535.
+            if address.scheme != "ipp" or port is None or not 60000 <= port <= 65535:
+                continue
+            uri = address._replace(netloc=f"127.0.0.1:{port}").geturl()
+        yield uri, title.strip()[:120] or address.hostname
+
+
+def discovered():
+    devices = {}
+    errors = []
+    for expression, kind, label in (("--remote", "network", "Сеть · IPP"),
+                                    ("--local", "ipp-usb", "USB · IPP")):
+        try:
+            for uri, title in search_ipp(expression):
+                devices[uri] = {"uri": uri, "name": title, "kind": kind, "connection": label}
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            errors.append(error)
+
+    try:
+        output = run("/usr/sbin/lpinfo", "-h", SOCKET, "--include-schemes", "usb",
+                     "--timeout", "4", "-v")
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        errors.append(error)
+        output = ""
+    for line in output.splitlines():
+        _, _, uri = line.partition(" ")
+        if uri.startswith("usb://"):
+            title = unquote(uri.split("?", 1)[0].removeprefix("usb://")).replace("/", " ")
+            devices[uri] = {"uri": uri, "name": title[:120], "kind": "usb", "connection": "USB · драйвер"}
+    if not devices and errors:
+        raise ValueError(f"Поиск принтеров завершился с ошибкой: {errors[0]}")
+    return sorted(devices.values(), key=lambda device: (device["name"].casefold(), device["uri"]))
+
+
+def drivers():
+    output = run("/usr/sbin/lpinfo", "-h", SOCKET, "-m")
+    return [dict(id=driver, name=name) for line in output.splitlines()
+            for driver, sep, name in (line.partition(" "),)
+            if sep and driver not in ("raw", "everywhere") and not driver.startswith("driverless:")]
+
+
+def installed():
+    conn = cups.Connection(host=SOCKET)
+    printers = conn.getPrinters()
+    return conn, {name: data for name, data in printers.items() if not data.get("printer-is-temporary")}
+
+
+def available_name(name):
+    name = name.strip()
+    if not name or len(name.encode("utf-8")) > 240 or any(ord(c) < 32 or ord(c) == 127 for c in name):
+        raise ValueError("Укажите имя принтера без управляющих символов.")
+    return name
+
+
+def info(queues):
+    return [{"id": name, "name": data.get("printer-info") or name,
+             "state": data.get("printer-state", 0), "editable": name != "PDF"
+             and not data.get("device-uri", "").startswith("cups-pdf:"),
+             "connection": {"usb": "USB", "ipp": "IPP", "ipps": "IPPS",
+                            "cups-pdf": "PDF"}.get(urlsplit(data.get("device-uri", "")).scheme, "CUPS")}
+            for name, data in sorted(queues.items(), key=lambda item: (item[1].get("printer-info") or item[0]).casefold())]
+
+
+def modify(action, args):
+    conn, queues = installed()
+    if action == "add":
+        uri, title, model = args
+        title = available_name(title)
+        if any(data.get("device-uri") == uri for data in queues.values()):
+            raise ValueError("Этот принтер уже добавлен.")
+        device = next((item for item in discovered() if item["uri"] == uri), None)
+        if device is None:
+            raise ValueError("Принтер больше не обнаруживается. Повторите поиск.")
+        if device["kind"] == "usb":
+            if model not in {item["id"] for item in drivers()}:
+                raise ValueError("Выберите установленный драйвер для модели принтера.")
+        elif model != "everywhere":
+            raise ValueError("Для IPP-принтера используется IPP Everywhere.")
+        name = "elite-" + hashlib.sha256(uri.encode()).hexdigest()[:20]
+        if name in queues:
+            raise ValueError("Для этого устройства уже существует очередь.")
+        run("/usr/sbin/lpadmin", "-h", SOCKET, "-p", name, "-E", "-v", uri, "-m", model,
+            "-D", title, "-o", "printer-is-shared=false", timeout=22)
+        return
+    name = args[0]
+    queue = next((item for item in info(queues) if item["id"] == name), None)
+    if queue is None or not queue["editable"]:
+        raise ValueError("Эту очередь нельзя изменить из этого окна.")
+    if action == "rename":
+        conn.setPrinterInfo(name, available_name(args[1]))
+    else:
+        attributes = conn.getPrinterAttributes(name, requested_attributes=["queued-job-count"])
+        if attributes.get("queued-job-count", 1) != 0:
+            raise ValueError("В очереди есть задания. Завершите их перед удалением.")
+        conn.deletePrinter(name)
+
+
+def main():
+    if os.geteuid() != 0 or len(sys.argv) < 2:
+        return 2
+    action, *args = sys.argv[1:]
+    counts = {"list": 0, "discover": 0, "drivers": 0, "add": 3, "rename": 2, "delete": 1}
+    if counts.get(action) != len(args):
+        return 2
+    try:
+        if action == "list":
+            print(json.dumps(info(installed()[1]), ensure_ascii=False))
+        elif action == "discover":
+            print(json.dumps(discovered(), ensure_ascii=False))
+        elif action == "drivers":
+            print(json.dumps(drivers(), ensure_ascii=False))
+        else:
+            with open("/run/lock/elite-printer-queue.lock", "a", encoding="utf-8") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                modify(action, args)
+        return 0
+    except BlockingIOError:
+        print("Другая операция с принтером ещё выполняется. Повторите попытку.", file=sys.stderr)
+    except cups.IPPError as error:
+        print(f"Служба печати: {error.args[-1]}", file=sys.stderr)
+    except (ValueError, OSError, subprocess.SubprocessError) as error:
+        print(str(error), file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

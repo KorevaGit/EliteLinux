@@ -10,7 +10,7 @@
       <property name="position" type="string" value="p=8;x=0;y=0"/>
       <property name="length" type="uint" value="100"/>
       <property name="position-locked" type="bool" value="true"/>
-      <property name="size" type="uint" value="44"/>
+      <property name="size" type="uint" value="48"/>
       <!-- 24: по нему же рисуется значок звука; значки трея — 20 (plugin-12),
            так видимые значки сети, звука и программ выходят одного размера (~16–19 px) -->
       <property name="icon-size" type="uint" value="24"/>
@@ -51,7 +51,7 @@
            крупно и тесно. Воздух между строками — в elite-extra.css -->
       <property name="launcher-icon-size" type="int" value="1"/>
       <property name="category-icon-size" type="int" value="1"/>
-      <property name="menu-width" type="int" value="700"/>
+      <property name="menu-width" type="int" value="720"/>
       <property name="menu-height" type="int" value="620"/>
       <!-- 99, не 100: только с прозрачностью Whisker берёт окно с альфа-каналом,
            иначе поле под тень вокруг скруглённого меню рисуется чёрной рамкой -->
@@ -69,6 +69,7 @@
         <value type="string" value="org.telegram.desktop._023d4009d7ff6bfa2363e883ec2f16df.desktop"/>
         <value type="string" value="max.desktop"/>
         <value type="string" value="elitesip.desktop"/>
+        <value type="string" value="elite-sound.desktop"/>
         <value type="string" value="eliterec.desktop"/>
         <value type="string" value="elitemic.desktop"/>
         <value type="string" value="Zoom.desktop"/>
@@ -135,6 +136,7 @@
       <property name="group-policy" type="uint" value="0"/>
     </property>
     <property name="plugin-14" type="string" value="pulseaudio">
+      <property name="mixer-command" type="string" value="/usr/lib/elite/elite-sound"/>
       <property name="enable-keyboard-shortcuts" type="bool" value="true"/>
       <property name="show-notifications" type="bool" value="true"/>
     </property>

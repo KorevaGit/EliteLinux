@@ -1,5 +1,7 @@
 # EliteLinux: VLC — плеер по умолчанию для видео и аудио
 [Default Applications]
+application/vnd.debian.binary-package=gdebi.desktop
+application/x-deb=gdebi.desktop
 video/mp4=vlc.desktop
 video/x-matroska=vlc.desktop
 video/webm=vlc.desktop

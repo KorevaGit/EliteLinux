@@ -1,0 +1,15 @@
+[Unit]
+Description=EliteLinux package deployment SSH endpoint
+After=network.target
+ConditionPathExists=/var/lib/elite-deploy/.ssh/authorized_keys
+ConditionPathExists=/usr/sbin/sshd
+
+[Service]
+Type=exec
+ExecStartPre=/usr/bin/install -d -o root -g root -m 0755 /run/sshd
+ExecStartPre=/usr/sbin/sshd -t -f /usr/share/elitelinux/ssh/elite-deploy.conf
+ExecStart=/usr/sbin/sshd -D -e -f /usr/share/elitelinux/ssh/elite-deploy.conf
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+#!/bin/bash
+# Forced SSH command for the dedicated deployment account.
+set -euo pipefail
+case "${SSH_ORIGINAL_COMMAND:-}" in
+    health)
+        if [[ -r /run/elitelinux-network/health.json ]]; then
+            exec /usr/bin/cat /run/elitelinux-network/health.json
+        fi
+        echo "{}"
+        ;;
+    'install gimp'|'install remmina'|'install vlc'|'status gimp'|'status remmina'|'status vlc'|'console gimp'|'console remmina'|'console vlc')
+        read -r action package <<< "$SSH_ORIGINAL_COMMAND"
+        exec /usr/bin/sudo -n /usr/lib/elite/elite-software-control "$action" "$package"
+        ;;
+    *) exit 2 ;;
+esac

@@ -1,28 +1,50 @@
 /* EliteLinux: графит + золото */
-QWidget { font-family: "Inter"; font-size: 11pt; color: #ececec; background-color: #232325; }
+QWidget { font-family: "Inter"; font-size: 11pt; color: #f2f3f5; background-color: #20242a; }
 /* лёгкая глубина, как у Spark и EliteSIP: в QSS нет теней, поэтому кнопки — с бликом по
  * верхней кромке и тёмной нижней кромкой (приподняты), поля и списки — с тёмной верхней (утоплены) */
 QPushButton { background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #38383c, stop:1 #2e2e31);
-              border: 1px solid #3d3d41; border-top-color: #4a4a4f; border-bottom-color: #161618;
-              border-radius: 6px; padding: 7px 18px; }
+              border: 1px solid #3b424d; border-top-color: #4a4a4f; border-bottom-color: #14171c;
+              border-radius: 10px; min-height: 24px; padding: 7px 18px; }
 QPushButton:hover { background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #434348, stop:1 #38383c); }
-QPushButton:pressed { background-color: #2a2a2d; border-top-color: #161618; border-bottom-color: #3d3d41; }
+QPushButton:pressed { background-color: #2a2a2d; border-top-color: #14171c; border-bottom-color: #3b424d; }
 QPushButton:default, #view-button-next, #view-button-install {
-              background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #dcbc7c, stop:1 #c9a25a);
-              color: #1a1405; border: 1px solid #b8914b; border-top-color: #e8d09c; border-bottom-color: #8f6d2e;
+              background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e9d5b6, stop:1 #d0b38b);
+              color: #261e15; border: 1px solid #b8914b; border-top-color: #e8d09c; border-bottom-color: #8f6d2e;
               font-weight: 600; }
 QPushButton:default:hover, #view-button-next:hover, #view-button-install:hover {
-              background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e3c68c, stop:1 #d4b06a); }
+              background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f2dfc2, stop:1 #e4cda9); }
 QPushButton:disabled { color: #6b6b71; background-color: #2a2a2d; border-color: #2f2f33; }
 /* неактивная «Далее» (экран «Готово») — серой, а не золотой: правило выше её перекрашивает */
 #view-button-next:disabled, #view-button-install:disabled { background-color: #2a2a2d; color: #6b6b71; font-weight: normal; border: 1px solid #2f2f33; }
-QComboBox, QListView, QTreeView, QTableView { background-color: #1c1c1e; border: 1px solid #3d3d41;
+QComboBox, QListView, QTreeView, QTableView { background-color: #171a20; border: 1px solid #3b424d;
               border-top-color: #121214; border-bottom-color: #3f3f44; border-radius: 6px; padding: 4px; }
-QListView::item:selected, QTreeView::item:selected { background-color: #d4b06a; color: #1a1405; }
-QRadioButton::indicator:checked, QCheckBox::indicator:checked { background-color: #d4b06a; border-radius: 6px; }
-QProgressBar { background-color: #1c1c1e; border: 1px solid #1c1c1e; border-top-color: #121214; border-radius: 4px; height: 8px; text-align: center; }
-QProgressBar::chunk { background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e3c68c, stop:1 #c9a25a); border-radius: 4px; }
+QListView::item:selected, QTreeView::item:selected { background-color: #e4cda9; color: #261e15; }
+QRadioButton::indicator:checked, QCheckBox::indicator:checked { background-color: #e4cda9; border-radius: 6px; }
+QProgressBar { background-color: #171a20; border: 1px solid #171a20; border-top-color: #121214; border-radius: 4px; height: 8px; text-align: center; }
+QProgressBar::chunk { background-color: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #f2dfc2, stop:1 #d0b38b); border-radius: 4px; }
 /* боковая панель ниже основного окна: тёмная кромка справа */
-#sidebarApp { background-color: #161618; border-right: 1px solid #0e0e10; }
+#sidebarApp { background-color: #14171c; border-right: 1px solid #0e0e10; }
 /* логотип в боковой панели — без фона окна (иначе светлый квадрат на тёмной панели) */
 #logoApp { background-color: transparent; }
+
+QPushButton:focus, QComboBox:focus, QLineEdit:focus {
+    border: 2px solid #e4cda9;
+}
+QLineEdit, QSpinBox {
+    background-color: #171a20;
+    border: 1px solid #3b424d;
+    border-radius: 8px;
+    padding: 6px 9px;
+}
+QHeaderView::section {
+    background-color: #272d35;
+    border: none;
+    border-bottom: 1px solid #3b424d;
+    padding: 7px 9px;
+}
+QToolTip {
+    background-color: #272d35;
+    border: 1px solid #3b424d;
+    color: #f2f3f5;
+    padding: 5px;
+}

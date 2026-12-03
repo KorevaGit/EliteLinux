@@ -44,6 +44,10 @@ pipewire
 pipewire-pulse
 wireplumber
 pavucontrol
+alsa-utils
+pulseaudio-utils
+python3-gi
+gir1.2-gtk-3.0
 cups
 system-config-printer
 hplip

@@ -1,0 +1,267 @@
+#!/usr/bin/python3
+"""Simple desktop controls for the PipeWire/PulseAudio compatibility server."""
+import json
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango
+
+PACTL = "/usr/bin/pactl"
+
+
+def pactl(*args):
+    return subprocess.run([PACTL, *args], check=True, capture_output=True,
+                          text=True, timeout=2).stdout.strip()
+
+
+def devices(kind):
+    rows = json.loads(pactl("--format=json", "list", f"{kind}s"))
+    default = pactl(f"get-default-{kind}") if rows else ""
+    if kind == "source":
+        rows = [row for row in rows if not row["name"].endswith(".monitor")
+                and row.get("monitor_of_sink") in (None, "n/a", 4294967295, "4294967295")]
+    entries = [(row["name"], row.get("description") or row["name"]) for row in rows]
+    selected = next((row for row in rows if row["name"] == default), {})
+    channels = [channel["value"] for channel in (selected.get("volume") or {}).values()]
+    volume = round(max(channels, default=0) * 100 / 65536)
+    return entries, default, volume, bool(selected.get("mute"))
+
+
+def caption(text, style=None):
+    label = Gtk.Label(label=text, xalign=0, wrap=True)
+    if style:
+        label.get_style_context().add_class(style)
+    return label
+
+
+class DeviceCard:
+    def __init__(self, window, kind, title, icon, scale_name, mute_text):
+        self.window, self.kind = window, kind
+        self.entries = None
+        self.updating = False
+        self.change_timer = 0
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.box.get_style_context().add_class("sound-card")
+
+        header = Gtk.Box(spacing=10)
+        header.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU), False, False, 0)
+        header.pack_start(caption(title, "sound-card-title"), True, True, 0)
+        self.box.pack_start(header, False, False, 0)
+
+        self.picker = Gtk.ComboBoxText()
+        self.picker.get_accessible().set_name(title)
+        self.picker.get_cells()[0].set_property("ellipsize", Pango.EllipsizeMode.END)
+        self.picker.connect("changed", self.select)
+        self.box.pack_start(self.picker, False, False, 0)
+
+        controls = Gtk.Box(spacing=10)
+        name = caption(scale_name)
+        controls.pack_start(name, False, False, 0)
+        self.scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        self.scale.set_digits(0)
+        self.scale.set_value_pos(Gtk.PositionType.RIGHT)
+        self.scale.connect("format-value", lambda _, value: f"{value:.0f} %")
+        self.scale.get_accessible().set_name(scale_name)
+        self.scale.connect("value-changed", self.volume)
+        controls.pack_start(self.scale, True, True, 0)
+        self.box.pack_start(controls, False, False, 0)
+
+        actions = Gtk.Box(spacing=10)
+        self.mute = Gtk.CheckButton.new_with_mnemonic(mute_text)
+        self.mute.connect("toggled", self.toggle)
+        actions.pack_start(self.mute, True, True, 0)
+        if kind == "sink":
+            self.test = Gtk.Button.new_with_label("Проверить звук")
+            self.test.connect("clicked", self.play_sample)
+            self.test.set_sensitive(False)
+            actions.pack_end(self.test, False, False, 0)
+        self.box.pack_start(actions, False, False, 0)
+        self.picker.set_sensitive(False)
+        self.scale.set_sensitive(False)
+        self.mute.set_sensitive(False)
+
+    def update(self, snapshot):
+        entries, default, volume, mute = snapshot
+        self.updating = True
+        try:
+            if self.entries != entries:
+                self.picker.remove_all()
+                if not entries:
+                    self.picker.append("", "Устройства не найдены")
+                    self.picker.set_active(0)
+                for key, name in entries:
+                    self.picker.append(key, name)
+                self.entries = entries
+            if entries and not self.picker.set_active_id(default):
+                self.picker.set_active(-1)
+            active = default in dict(entries)
+            self.picker.set_sensitive(bool(entries))
+            self.scale.set_sensitive(active)
+            self.mute.set_sensitive(active)
+            if self.kind == "sink":
+                self.test.set_sensitive(active and not mute)
+            self.scale.set_range(0, max(100, volume))
+            self.scale.set_value(volume)
+            self.mute.set_active(mute)
+        finally:
+            self.updating = False
+
+    def play_sample(self, _):
+        name = self.picker.get_active_id()
+        if name:
+            self.window.submit(subprocess.run, [
+                "/usr/bin/paplay", f"--device={name}", "/usr/share/sounds/alsa/Front_Center.wav",
+            ], check=True, timeout=5, error="Не удалось проиграть проверочный звук.")
+
+    def select(self, picker):
+        if not self.updating and (name := picker.get_active_id()):
+            self.window.perform(f"set-default-{self.kind}", name)
+
+    def volume(self, scale):
+        name = self.picker.get_active_id()
+        if self.updating or not name:
+            return
+        if self.change_timer:
+            GLib.source_remove(self.change_timer)
+
+        def apply_volume():
+            self.change_timer = 0
+            self.window.perform(f"set-{self.kind}-volume", name, f"{scale.get_value():.0f}%")
+            return GLib.SOURCE_REMOVE
+
+        self.change_timer = GLib.timeout_add(125, apply_volume)
+
+    def toggle(self, button):
+        if not self.updating and (name := self.picker.get_active_id()):
+            self.window.perform(f"set-{self.kind}-mute", name, "1" if button.get_active() else "0")
+
+
+class SoundWindow(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Звук")
+        self.set_default_size(620, 590)
+        titlebar = Gtk.HeaderBar(show_close_button=True)
+        titlebar.set_title("Настройки системы")
+        self.set_titlebar(titlebar)
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.revision = 0
+        self.refreshing = False
+        self.alive = True
+        self.connect("destroy", self.close_window)
+        self.get_style_context().add_class("elite-sound")
+
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.add(scroller)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22)
+        scroller.add(body)
+        body.pack_start(caption("Звук", "sound-title"), False, False, 0)
+        body.pack_start(caption("Выберите, куда выводить звук и какой микрофон использовать.", "sound-muted"), False, False, 0)
+
+        self.cards = (
+            DeviceCard(self, "sink", "Аудиовыход", "audio-speakers-symbolic", "Громкость", "Выключить _звук"),
+            DeviceCard(self, "source", "Микрофон", "audio-input-microphone-symbolic", "Уровень", "Выключить _микрофон"),
+        )
+        for card in self.cards:
+            body.pack_start(card.box, False, False, 0)
+
+        footer = Gtk.Box(spacing=12)
+        self.status = caption("Загружаем устройства…", "sound-muted")
+        self.unavailable = False
+        footer.pack_start(self.status, True, True, 0)
+        advanced = Gtk.Button.new_with_label("Расширенные настройки")
+        advanced.connect("clicked", self.advanced)
+        footer.pack_end(advanced, False, False, 0)
+        body.pack_start(footer, False, False, 0)
+
+        self.timer = GLib.timeout_add_seconds(3, self.refresh)
+        self.show_all()
+        self.refresh()
+
+    def refresh(self):
+        if self.alive and not self.refreshing and not any(card.change_timer for card in self.cards):
+            self.refreshing = True
+            revision = self.revision
+            result = self.worker.submit(lambda: tuple(devices(card.kind) for card in self.cards))
+            result.add_done_callback(lambda future: GLib.idle_add(self.show_snapshot, future, revision))
+        return GLib.SOURCE_CONTINUE
+
+    def show_snapshot(self, future, revision):
+        self.refreshing = False
+        if not self.alive or revision != self.revision or any(card.change_timer for card in self.cards):
+            return
+        try:
+            snapshots = future.result()
+        except (subprocess.SubprocessError, OSError, ValueError):
+            for card in self.cards:
+                card.update(([], "", 0, False))
+            self.unavailable = True
+            self.status.set_text("Служба звука недоступна. Повторяем подключение.")
+            return
+        if self.unavailable or self.status.get_text() == "Загружаем устройства…":
+            self.status.set_text("")
+        self.unavailable = False
+        for card, snapshot in zip(self.cards, snapshots):
+            card.update(snapshot)
+
+    def perform(self, *args):
+        if not self.alive:
+            return
+        self.revision += 1
+        self.submit(pactl, *args, error="Не удалось применить настройку звука.")
+
+    def submit(self, func, *args, error, **kwargs):
+        future = self.worker.submit(func, *args, **kwargs)
+        future.add_done_callback(lambda result: GLib.idle_add(self.applied, result, error))
+
+    def applied(self, future, error):
+        if not self.alive:
+            return
+        try:
+            future.result()
+            self.status.set_text("")
+        except (subprocess.SubprocessError, OSError):
+            self.status.set_text(error)
+        self.refresh()
+
+    def advanced(self, _):
+        try:
+            subprocess.Popen(["/usr/bin/pavucontrol"])
+        except OSError:
+            self.status.set_text("Расширенные настройки недоступны.")
+
+    def close_window(self, _):
+        self.alive = False
+        GLib.source_remove(self.timer)
+        for card in self.cards:
+            if card.change_timer:
+                GLib.source_remove(card.change_timer)
+        self.worker.shutdown(wait=False, cancel_futures=True)
+
+
+def activate(app):
+    if window := app.get_active_window():
+        window.present()
+        return
+    css = Gtk.CssProvider()
+    css.load_from_data(b"""
+      .elite-sound .sound-title { font-size: 24pt; font-weight: 700; }
+      .elite-sound .sound-card-title { font-size: 12pt; font-weight: 600; }
+      .elite-sound .sound-muted { color: shade(@theme_fg_color, 0.83); }
+      .elite-sound .sound-card { padding: 14px; border-radius: 14px;
+        border: 1px solid alpha(@theme_fg_color, 0.16);
+        background-color: alpha(@theme_fg_color, 0.045);
+        background-image: linear-gradient(to bottom, alpha(@theme_fg_color, 0.035), transparent 70%);
+        box-shadow: inset 0 1px alpha(@theme_fg_color, 0.08), 0 2px 6px rgba(0, 0, 0, 0.13); }
+      .elite-sound .sound-card combobox button { min-height: 34px; }
+      .elite-sound .sound-card scale highlight { background-color: #d0b38b; }
+    """)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    SoundWindow(app).present()
+
+
+if __name__ == "__main__":
+    app = Gtk.Application(application_id="ru.elite.Sound", flags=Gio.ApplicationFlags.FLAGS_NONE)
+    app.connect("activate", activate)
+    raise SystemExit(app.run())

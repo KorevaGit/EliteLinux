@@ -1,18 +1,253 @@
-#!/bin/bash
-set -euo pipefail
-export NO_AT_BRIDGE=1
-helper=/usr/lib/elite/elite-printer-queue
-if ! printers=$(pkexec "$helper" list); then
-    yad --error --text='Сетевые IPP-принтеры не найдены или поиск недоступен.'
-    exit 1
-fi
-mapfile -t rows <<< "$printers"
-uri=$(yad --list --title='Добавить сетевой принтер' --width=680 --height=360 \
-    --column='Адрес принтера' --print-column=1 --separator='' --no-markup -- "${rows[@]}") || exit 0
-[[ -n "$uri" ]] || exit 0
-if pkexec "$helper" add "$uri"; then
-    notify-send -i printer 'Сетевой принтер добавлен' "$uri"
-else
-    yad --error --text='Не удалось добавить принтер. Проверьте сеть и поддержку IPP Everywhere.'
-    exit 1
-fi
+#!/usr/bin/python3
+"""GTK controls for explicitly installed printers."""
+import json
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gio, GLib, Gtk, Pango
+
+HELPER = "/usr/lib/elite/elite-printer-queue"
+
+
+def command(action, *args):
+    response = subprocess.run(["/usr/bin/pkexec", HELPER, action, *args],
+                              capture_output=True, text=True, timeout=45)
+    if response.returncode:
+        raise ValueError(response.stderr.strip()[:500] or "Служба печати недоступна.")
+    return json.loads(response.stdout) if response.stdout.strip() else None
+
+
+def label(text):
+    return Gtk.Label(label=text, xalign=0, wrap=True)
+
+
+class Printers(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Принтеры")
+        self.set_default_size(710, 460)
+        header = Gtk.HeaderBar(show_close_button=True, title="Принтеры")
+        self.set_titlebar(header)
+        self.worker = ThreadPoolExecutor(max_workers=1)
+        self.alive = True
+        self.busy = False
+        self.connect("destroy", self.close_window)
+
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=20)
+        self.add(body)
+        body.pack_start(label("Установленные принтеры"), False, False, 0)
+        self.table = Gtk.ListStore(str, str, str, str, bool)
+        self.view = Gtk.TreeView(model=self.table, search_column=0)
+        for i, caption in enumerate(("Имя", "Подключение", "Состояние")):
+            renderer = Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END)
+            column = Gtk.TreeViewColumn(caption, renderer, text=i)
+            if i == 0:
+                column.set_expand(True)
+            self.view.append_column(column)
+        self.view.get_selection().connect("changed", lambda _: self.update_actions())
+        scroller = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN)
+        scroller.add(self.view)
+        body.pack_start(scroller, True, True, 0)
+
+        self.status = label("")
+        body.pack_start(self.status, False, False, 0)
+        footer = Gtk.Box(spacing=8)
+        body.pack_end(footer, False, False, 0)
+        self.add_button = self.button(footer, "Добавить…", self.find_devices, "suggested-action")
+        self.rename_button = self.button(footer, "Переименовать…", self.rename)
+        self.remove_button = self.button(footer, "Удалить…", self.delete)
+        self.refresh_button = self.button(footer, "Обновить", lambda _: self.refresh())
+        self.show_all()
+        self.refresh()
+
+    @staticmethod
+    def button(box, text, callback, style=None):
+        button = Gtk.Button.new_with_label(text)
+        if style:
+            button.get_style_context().add_class(style)
+        button.connect("clicked", callback)
+        box.pack_start(button, False, False, 0)
+        return button
+
+    def selected(self):
+        model, item = self.view.get_selection().get_selected()
+        return model[item] if item is not None else None
+
+    def update_actions(self):
+        row = self.selected()
+        self.add_button.set_sensitive(not self.busy)
+        self.refresh_button.set_sensitive(not self.busy)
+        for button in (self.rename_button, self.remove_button):
+            button.set_sensitive(not self.busy and row is not None and row[4])
+
+    def execute(self, action, args, callback, message):
+        self.busy = True
+        self.update_actions()
+        self.status.set_text(message)
+        future = self.worker.submit(command, action, *args)
+        future.add_done_callback(lambda result: GLib.idle_add(self.finished, result, callback))
+
+    def finished(self, future, callback):
+        if not self.alive:
+            return
+        self.busy = False
+        self.update_actions()
+        try:
+            result = future.result()
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            self.status.set_text(str(error))
+        else:
+            self.status.set_text("")
+            callback(result)
+
+    def refresh(self):
+        self.execute("list", (), self.show_printers, "Читаем список принтеров…")
+
+    def show_printers(self, printers):
+        self.table.clear()
+        states = {3: "Ожидает", 4: "Печатает", 5: "Приостановлен"}
+        for row in printers:
+            self.table.append([row["name"], row["connection"], states.get(row["state"], "—"),
+                               row["id"], row["editable"]])
+        if not printers:
+            self.status.set_text("Принтеры ещё не добавлены. Нажмите «Добавить».")
+
+    def dialog(self, title, action):
+        dialog = Gtk.Dialog(title=title, transient_for=self, modal=True)
+        dialog.set_default_size(550, -1)
+        dialog.add_button("Отмена", Gtk.ResponseType.CANCEL)
+        button = dialog.add_button(action, Gtk.ResponseType.OK)
+        button.get_style_context().add_class("suggested-action")
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        content = dialog.get_content_area()
+        content.set_border_width(18)
+        content.set_spacing(12)
+        return dialog, content
+
+    def find_devices(self, _):
+        self.execute("discover", (), self.choose_device, "Ищем сетевые и USB-принтеры…")
+
+    def choose_device(self, devices):
+        if not devices:
+            self.status.set_text("Принтеры не найдены. Проверьте сеть или USB-кабель и повторите поиск.")
+            return
+        dialog, body = self.dialog("Добавить принтер", "Продолжить")
+        body.pack_start(label("Выберите устройство"), False, False, 0)
+        store = Gtk.ListStore(str, str, int)
+        view = Gtk.TreeView(model=store, search_column=0)
+        for i, name in enumerate(("Устройство", "Подключение")):
+            column = Gtk.TreeViewColumn(name, Gtk.CellRendererText(ellipsize=Pango.EllipsizeMode.END), text=i)
+            column.set_expand(i == 0)
+            view.append_column(column)
+        for i, row in enumerate(devices):
+            store.append([row["name"], row["connection"], i])
+        scroll = Gtk.ScrolledWindow(min_content_height=220, shadow_type=Gtk.ShadowType.IN)
+        scroll.add(view)
+        body.pack_start(scroll, True, True, 0)
+        view.get_selection().select_path(0)
+        view.connect("row-activated", lambda *_: dialog.response(Gtk.ResponseType.OK))
+        dialog.show_all()
+        accepted = dialog.run() == Gtk.ResponseType.OK
+        model, selected = view.get_selection().get_selected()
+        device = devices[model[selected][2]] if selected is not None else None
+        dialog.destroy()
+        if accepted and device:
+            if device["kind"] == "usb":
+                self.execute("drivers", (), lambda models: self.name_device(device, models),
+                             "Читаем список драйверов…")
+            else:
+                self.name_device(device, None)
+
+    def name_device(self, device, drivers):
+        dialog, body = self.dialog("Настроить принтер", "Добавить")
+        body.pack_start(label("Имя в списке принтеров"), False, False, 0)
+        name = Gtk.Entry(text=device["name"], activates_default=True, max_length=80)
+        body.pack_start(name, False, False, 0)
+
+        picker = None
+        if drivers is not None:
+            body.pack_start(label("Драйвер для модели принтера"), False, False, 0)
+            search = Gtk.SearchEntry(placeholder_text="Введите марку или модель")
+            picker = Gtk.ComboBoxText()
+            picker.get_cells()[0].set_property("ellipsize", Pango.EllipsizeMode.END)
+            picker.set_size_request(280, -1)
+            body.pack_start(search, False, False, 0)
+            body.pack_start(picker, False, False, 0)
+
+            def filter_drivers():
+                words = search.get_text().casefold().split()
+                picker.remove_all()
+                for driver in drivers:
+                    if all(word in driver["name"].casefold() for word in words):
+                        picker.append(driver["id"], driver["name"])
+                dialog.set_response_sensitive(Gtk.ResponseType.OK, False)
+
+            search.connect("search-changed", lambda _: filter_drivers())
+            picker.connect("changed", lambda _: dialog.set_response_sensitive(
+                Gtk.ResponseType.OK, bool(picker.get_active_id() and name.get_text().strip())))
+            filter_drivers()
+
+        def name_changed(_):
+            dialog.set_response_sensitive(Gtk.ResponseType.OK, bool(
+                name.get_text().strip() and (picker is None or picker.get_active_id())))
+
+        name.connect("changed", name_changed)
+        name_changed(name)
+        dialog.show_all()
+        accepted = dialog.run() == Gtk.ResponseType.OK
+        new_name = name.get_text().strip()
+        model = picker.get_active_id() if picker is not None else "everywhere"
+        dialog.destroy()
+        if accepted and new_name and model:
+            self.execute("add", (device["uri"], new_name, model), lambda _: self.refresh(), "Добавляем принтер…")
+
+    def rename(self, _):
+        row = self.selected()
+        if row is None:
+            return
+        old_name, _, _, queue, _ = row[:]
+        dialog, body = self.dialog("Переименовать принтер", "Сохранить")
+        body.pack_start(label("Имя в списке принтеров"), False, False, 0)
+        entry = Gtk.Entry(text=old_name, activates_default=True, max_length=80)
+        body.pack_start(entry, False, False, 0)
+        dialog.show_all()
+        entry.grab_focus()
+        entry.select_region(0, -1)
+        accepted = dialog.run() == Gtk.ResponseType.OK
+        name = entry.get_text().strip()
+        dialog.destroy()
+        if accepted and name and name != old_name:
+            self.execute("rename", (queue, name), lambda _: self.refresh(), "Сохраняем имя…")
+
+    def delete(self, _):
+        row = self.selected()
+        if row is None:
+            return
+        name, _, _, queue, _ = row[:]
+        dialog, body = self.dialog("Удалить принтер?", "Удалить")
+        button = dialog.get_widget_for_response(Gtk.ResponseType.OK)
+        button.get_style_context().remove_class("suggested-action")
+        button.get_style_context().add_class("destructive-action")
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        body.pack_start(label(f"«{name}» исчезнет из списка. Его можно будет добавить снова."), False, False, 0)
+        dialog.show_all()
+        accepted = dialog.run() == Gtk.ResponseType.OK
+        dialog.destroy()
+        if accepted:
+            self.execute("delete", (queue,), lambda _: self.refresh(), "Удаляем принтер…")
+
+    def close_window(self, _):
+        self.alive = False
+        self.worker.shutdown(wait=False, cancel_futures=True)
+
+
+def activate(app):
+    window = app.get_active_window() or Printers(app)
+    window.present()
+
+
+if __name__ == "__main__":
+    app = Gtk.Application(application_id="ru.elite.Printers", flags=Gio.ApplicationFlags.FLAGS_NONE)
+    app.connect("activate", activate)
+    raise SystemExit(app.run())

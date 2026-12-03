@@ -6,7 +6,7 @@ welcomeExpandingLogo: true
 windowExpanding: fullscreen
 windowSize: 1024px,700px
 windowPlacement: center
-sidebar: widget
+sidebar: qml
 navigation: widget
 
 strings:
@@ -33,7 +33,7 @@ slideshow:    "show.qml"
 slideshowAPI: 2
 
 style:
-    SidebarBackground:        "#161618"
+    SidebarBackground:        "#14171c"
     SidebarText:              "#c0c0c4"
-    SidebarTextCurrent:       "#1a1405"
-    SidebarBackgroundCurrent: "#d4b06a"
+    SidebarTextCurrent:       "#261e15"
+    SidebarBackgroundCurrent: "#e4cda9"

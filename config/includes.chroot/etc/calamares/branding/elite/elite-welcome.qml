@@ -1,89 +1,266 @@
-/* EliteLinux: экран «Добро пожаловать» — логотип, железо ПК и проверка требований.
- * Данные о железе готовит elite-installer в /run/elite/hardware.json. */
 import QtQuick
 
 Rectangle {
     id: root
-    color: "#232325"
-    property var hw: ({ cpu: "…", cores: 0, ramGb: 0, board: "—", serial: "—", gpu: "—", disks: [], nics: [] })
-    readonly property real minRamGb: 3.5
-    readonly property int minDiskGb: 60
+    color: "#20242a"
+
+    property var hardware: null
+    property bool loading: true
+    readonly property color ink: "#f2f3f5"
+    readonly property color secondaryInk: "#b1b8c2"
+    readonly property color champagne: "#e4cda9"
+    readonly property int gutter: width >= 980 ? 42 : 22
+    readonly property bool wide: width >= 820
 
     Component.onCompleted: {
-        var xhr = new XMLHttpRequest();
+        const xhr = new XMLHttpRequest();
         xhr.onreadystatechange = function() {
-            if (xhr.readyState === XMLHttpRequest.DONE && xhr.responseText.length > 0)
-                root.hw = JSON.parse(xhr.responseText);
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            try {
+                const report = JSON.parse(xhr.responseText);
+                if (Array.isArray(report.disks) && Array.isArray(report.nics))
+                    root.hardware = report;
+            } catch (error) {
+                console.warn("EliteLinux hardware report is unavailable");
+            }
+            root.loading = false;
         };
         xhr.open("GET", "file:///run/elite/hardware.json");
         xhr.send();
     }
 
-    function maxDiskGb() {
-        var m = 0;
-        for (var i = 0; i < hw.disks.length; i++) m = Math.max(m, parseInt(hw.disks[i].size));
-        return m;
-    }
     function warnings() {
-        var w = [];
-        if (hw.ramGb > 0 && hw.ramGb < minRamGb) w.push("Оперативной памяти " + hw.ramGb + " ГБ — меньше рекомендуемых 4 ГБ, система будет работать медленно.");
-        if (hw.disks.length > 0 && maxDiskGb() < minDiskGb) w.push("Самый большой диск меньше " + minDiskGb + " ГБ — места может не хватить.");
-        if (hw.disks.length === 0) w.push("Не найдено ни одного диска для установки.");
-        return w;
+        if (!hardware)
+            return [];
+        const notices = [];
+        if (hardware.ramGb > 0 && hardware.ramGb < 3.5)
+            notices.push("Оперативной памяти " + hardware.ramGb + " ГБ. Для комфортной работы рекомендуется от 4 ГБ.");
+        if (!hardware.disks.length)
+            notices.push("Не найдено ни одного диска для установки.");
+        else if (hardware.disks.every(disk => parseInt(disk.size) < 60))
+            notices.push("Самый большой диск меньше 60 ГБ. Места для системы и файлов может не хватить.");
+        return notices;
     }
 
-    Column {
-        anchors.centerIn: parent
-        width: Math.min(parent.width - 80, 760)
-        spacing: 22
-
-        Image { source: "logo.png"; height: 110; fillMode: Image.PreserveAspectFit; anchors.horizontalCenter: parent.horizontalCenter }
-        Image { source: "wordmark.png"; width: 420; fillMode: Image.PreserveAspectFit; anchors.horizontalCenter: parent.horizontalCenter }
-
-        Text {
-            text: "Установка EliteLinux на этот компьютер"
-            color: "#ececec"; font.pixelSize: 22; font.weight: Font.DemiBold
-            anchors.horizontalCenter: parent.horizontalCenter
-        }
+    component Surface: Item {
+        id: surface
+        default property alias elements: content.data
+        property int inset: 20
+        property color topColor: "#2b323c"
+        property color bottomColor: "#242a33"
+        implicitHeight: content.implicitHeight + 2 * inset
+        height: implicitHeight
 
         Rectangle {
-            width: parent.width; height: hwColumn.height + 32
-            color: "#1c1c1e"; radius: 10; border.color: "#313134"
-            Column {
-                id: hwColumn
-                x: 20; y: 16; width: parent.width - 40; spacing: 7
-                Repeater {
-                    model: [
-                        ["Процессор", root.hw.cpu + (root.hw.cores ? "  (" + root.hw.cores + " потоков)" : "")],
-                        ["Память", root.hw.ramGb + " ГБ"],
-                        ["Видеокарта", root.hw.gpu],
-                        ["Плата", root.hw.board + (root.hw.serial !== "—" ? "  ·  S/N " + root.hw.serial : "")]
-                    ].concat(root.hw.disks.map(function(d) { return ["Диск " + d.name, d.size + "  ·  " + d.type + "  ·  " + d.model]; }))
-                     .concat(root.hw.nics.map(function(n) { return ["Сеть " + n.name, n.type + "  ·  " + n.mac]; }))
-                    Row {
-                        spacing: 12
-                        Text { text: modelData[0]; color: "#a9a9ae"; font.pixelSize: 15; width: 130 }
-                        Text { text: modelData[1]; color: "#ececec"; font.pixelSize: 15; width: hwColumn.width - 142; elide: Text.ElideRight }
+            x: 2; y: 6; width: parent.width - 4; height: parent.height
+            radius: 21; color: "#37101318"
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: 19
+            border.color: "#3d4754"
+            gradient: Gradient {
+                GradientStop { position: 0; color: surface.topColor }
+                GradientStop { position: 1; color: surface.bottomColor }
+            }
+        }
+        Rectangle {
+            x: 19; y: 1; width: parent.width - 38; height: 1; color: "#27ffffff"
+        }
+        Column {
+            id: content
+            x: surface.inset; y: surface.inset
+            width: parent.width - 2 * surface.inset
+            spacing: 11
+        }
+    }
+
+    component SectionTitle: Text {
+        color: root.ink; font.family: "Inter"; font.pixelSize: 18; font.weight: Font.DemiBold
+        width: parent.width
+        wrapMode: Text.Wrap
+    }
+
+    component DataRow: Item {
+        id: row
+        property string key
+        property string value
+        width: parent.width
+        height: Math.max(name.implicitHeight, dataText.implicitHeight) + 10
+
+        Text {
+            id: name
+            width: Math.min(115, parent.width * 0.39)
+            text: row.key; font.family: "Inter"; font.pixelSize: 14
+            color: root.secondaryInk; wrapMode: Text.Wrap
+        }
+        Text {
+            id: dataText
+            x: name.width + 10; width: parent.width - x
+            text: row.value || "—"; font.family: "Inter"; font.pixelSize: 14
+            color: root.ink; wrapMode: Text.Wrap
+        }
+    }
+
+    Flickable {
+        id: viewport
+        anchors.fill: parent
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        contentWidth: width
+        contentHeight: content.height + 2 * root.gutter
+        focus: true
+        Keys.onPressed: function(event) {
+            let step = 0;
+            if (event.key === Qt.Key_Up) step = -40;
+            if (event.key === Qt.Key_Down) step = 40;
+            if (event.key === Qt.Key_PageUp) step = -height;
+            if (event.key === Qt.Key_PageDown) step = height;
+            if (step !== 0) {
+                contentY = Math.max(0, Math.min(contentHeight - height, contentY + step));
+                event.accepted = true;
+            }
+        }
+
+        Column {
+            id: content
+            x: root.gutter; y: root.gutter
+            width: viewport.width - 2 * root.gutter
+            spacing: 22
+
+            Surface {
+                id: hero
+                width: parent.width
+                inset: root.wide ? 26 : 20
+                topColor: "#353b45"; bottomColor: "#272e39"
+
+                Item {
+                    width: parent.width
+                    height: Math.max(heroText.height, iconTile.visible ? iconTile.height : 0)
+
+                    Column {
+                        id: heroText
+                        width: parent.width - (iconTile.visible ? iconTile.width + 20 : 0)
+                        spacing: 9
+
+                        Text {
+                            width: parent.width; text: "УСТАНОВКА СИСТЕМЫ"
+                            color: root.champagne; font.family: "Inter"; font.pixelSize: 12
+                            font.weight: Font.DemiBold; font.letterSpacing: 1.8
+                        }
+                        Text {
+                            width: parent.width; text: "EliteLinux"
+                            color: root.ink; font.family: "Inter"; font.pixelSize: root.wide ? 44 : 33
+                            font.weight: Font.DemiBold; wrapMode: Text.Wrap
+                        }
+                        Text {
+                            width: parent.width; text: "Проверьте оборудование перед выбором диска."
+                            color: root.secondaryInk; font.family: "Inter"; font.pixelSize: 16
+                            wrapMode: Text.Wrap
+                        }
+                    }
+
+                    Rectangle {
+                        id: iconTile
+                        visible: parent.width >= 520
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        width: 96; height: 96; radius: 24
+                        border.color: "#586170"
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: "#414958" }
+                            GradientStop { position: 1; color: "#2d3440" }
+                        }
+                        Image {
+                            anchors.centerIn: parent
+                            width: 63; height: 63; source: "logo.png"; fillMode: Image.PreserveAspectFit
+                            sourceSize.width: 126; sourceSize.height: 126
+                        }
                     }
                 }
             }
-        }
 
-        Repeater {
-            model: root.warnings()
-            Rectangle {
-                width: parent.width; height: warnText.height + 20
-                color: "#3a2e17"; radius: 8; border.color: "#d4b06a"
-                Text { id: warnText; x: 14; y: 10; width: parent.width - 28; wrapMode: Text.WordWrap
-                       text: "⚠  " + modelData; color: "#f0d9a6"; font.pixelSize: 14 }
+            Grid {
+                id: specs
+                visible: root.hardware !== null
+                width: parent.width
+                columns: root.wide ? 2 : 1
+                spacing: 18
+                readonly property real cardWidth: root.wide ? (width - spacing) / 2 : width
+
+                Surface {
+                    id: computerCard
+                    width: specs.cardWidth
+                    height: root.wide ? Math.max(implicitHeight, devicesCard.implicitHeight) : implicitHeight
+                    SectionTitle { text: "Компьютер" }
+                    DataRow { key: "Процессор"; value: root.hardware ? root.hardware.cpu : "" }
+                    DataRow { key: "Память"; value: root.hardware ? root.hardware.ramGb + " ГБ" : "" }
+                    DataRow { key: "Графика"; value: root.hardware ? root.hardware.gpu : "" }
+                    DataRow { key: "Плата"; value: root.hardware ? root.hardware.board : "" }
+                }
+
+                Surface {
+                    id: devicesCard
+                    width: specs.cardWidth
+                    height: root.wide ? Math.max(implicitHeight, computerCard.implicitHeight) : implicitHeight
+                    SectionTitle { text: "Диски и сеть" }
+                    Repeater {
+                        model: root.hardware ? root.hardware.disks : []
+                        DataRow {
+                            required property var modelData
+                            key: modelData.name
+                            value: [modelData.size, modelData.type, modelData.model].filter(Boolean).join("  ·  ")
+                        }
+                    }
+                    DataRow {
+                        visible: root.hardware !== null && root.hardware.disks.length === 0
+                        key: "Диски"; value: "Не обнаружены"
+                    }
+                    Repeater {
+                        model: root.hardware ? root.hardware.nics : []
+                        DataRow {
+                            required property var modelData
+                            key: modelData.name
+                            value: modelData.type
+                        }
+                    }
+                    DataRow {
+                        visible: root.hardware !== null && root.hardware.nics.length === 0
+                        key: "Сеть"; value: "Интерфейсы не обнаружены"
+                    }
+                }
             }
-        }
 
-        Text {
-            visible: root.warnings().length === 0
-            text: "Компьютер подходит для установки. Нажмите «Далее», чтобы выбрать диск."
-            color: "#a9a9ae"; font.pixelSize: 14
-            anchors.horizontalCenter: parent.horizontalCenter
+            Item {
+                width: parent.width
+                visible: root.wide && specs.visible && height > 0
+                height: Math.min(150, Math.max(0, viewport.height - 2 * root.gutter
+                    - hero.height - specs.height - nextCard.height - 3 * content.spacing))
+            }
+
+            Surface {
+                id: nextCard
+                width: parent.width
+                topColor: "#282f3a"; bottomColor: "#242a33"
+                SectionTitle { text: "Следующий шаг · Выбор диска" }
+                Text {
+                    width: parent.width
+                    text: root.loading ? "Проверяем оборудование…"
+                        : !root.hardware ? "Сводка оборудования недоступна. Список дисков можно проверить на следующем шаге."
+                        : "Выберите диск и способ установки. Изменения на диске начнутся после подтверждения."
+                    color: root.secondaryInk; font.family: "Inter"; font.pixelSize: 14
+                    wrapMode: Text.Wrap
+                }
+                Repeater {
+                    model: root.warnings()
+                    Text {
+                        required property string modelData
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: "⚠  " + modelData
+                        color: root.champagne; font.family: "Inter"; font.pixelSize: 14
+                    }
+                }
+            }
         }
     }
 }

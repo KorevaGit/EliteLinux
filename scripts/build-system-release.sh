@@ -20,8 +20,11 @@ source="$root/config/includes.chroot"
 dest="$stage/package"
 mkdir -p "$dest/DEBIAN"
 files=(
+    etc/xdg/mimeapps.list
     usr/lib/elite/elite-linux-update usr/lib/elite/elite-linux-diagnostics
+    usr/lib/elite/elite-network-health usr/lib/elite/elite-software-dispatch usr/lib/elite/elite-software-control usr/lib/elite/elite-software-enroll
     usr/lib/elite/elite-poweroff
+    usr/lib/elite/elite-sound usr/share/applications/elite-sound.desktop
     usr/lib/elite/elite-printer-menu usr/lib/elite/elite-printer-queue
     usr/lib/elite/elite-cleanup usr/lib/elite/elite-cleanup-menu usr/lib/elite/elite-cleanup-authorize
     usr/share/applications/elite-cleanup.desktop usr/share/applications/elite-printer-menu.desktop
@@ -29,13 +32,16 @@ files=(
     etc/dbus-1/system.d/elite-ondemand-discovery.conf
     etc/X11/Xsession.d/90elite-disable-bell etc/X11/xorg.conf.d/41-elite-keyboard.conf
     etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml
+    etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-notifyd.xml
+    etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
+    etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml
 )
 for file in "${files[@]}"; do
     mode=0644
     [[ $file != usr/lib/elite/* ]] || mode=0755
     install -Dm "$mode" "$source/$file" "$dest/$file"
 done
-for unit in "$root"/packaging/systemd/elitelinux-{update,diagnostics}.{timer,service}; do
+for unit in "$root"/packaging/systemd/elitelinux-{update,diagnostics,network}.{timer,service}; do
     install -Dm644 "$unit" "$dest/usr/lib/systemd/system/${unit##*/}"
 done
 # Provision the installed system once. Later packages preserve the local track and key.
@@ -47,13 +53,15 @@ if [[ -n ${ELITELINUX_UPDATE_PUBLIC_KEY:-} ]]; then
     openssl pkey -pubin -in "$ELITELINUX_UPDATE_PUBLIC_KEY" -pubout -out "$factory/update-public.pem"
     printf '{"inherit_elitesip":true,"track":"%s"}\n' "$factory_track" > "$factory/update.json"
 fi
+install -Dm644 "$root/packaging/ssh/elite-deploy.conf" "$dest/usr/share/elitelinux/ssh/elite-deploy.conf"
+install -Dm644 "$root/packaging/systemd/elitelinux-deploy.service" "$dest/usr/lib/systemd/system/elitelinux-deploy.service"
 printf 'EliteLinux %s\n' "$version" > "$dest/etc/elite-release"
 cat > "$dest/DEBIAN/control" <<CONTROL
 Package: elitelinux-config
 Version: $version
 Architecture: all
 Maintainer: EliteLinux
-Depends: ca-certificates, openssl, python3, systemd-timesyncd | time-daemon, cups, cups-ipp-utils, pkexec, yad, libnotify-bin, x11-xserver-utils
+Depends: ca-certificates, curl, openssl, python3, systemd-timesyncd | time-daemon, cups, cups-ipp-utils, gdebi, python3-cups, printer-driver-all-enforce, pkexec, yad, alsa-utils, pavucontrol, pulseaudio-utils, python3-gi, gir1.2-gtk-3.0, libnotify-bin, x11-xserver-utils
 Description: EliteLinux system settings, diagnostics and update client
 CONTROL
 # Preserve changes an administrator made to the desktop and discovery policies.
@@ -69,10 +77,10 @@ if [ "$1" = configure ]; then
             [ -e "/etc/elite/$file" ] || install -m 0644 "$factory/$file" "/etc/elite/$file"
         done
     fi
-    systemctl enable elitelinux-update.timer elitelinux-diagnostics.timer
+    systemctl enable elitelinux-update.timer elitelinux-diagnostics.timer elitelinux-network.timer
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload
-        systemctl start elitelinux-update.timer elitelinux-diagnostics.timer
+        systemctl start elitelinux-update.timer elitelinux-diagnostics.timer elitelinux-network.timer
     fi
 fi
 POSTINST

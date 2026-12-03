@@ -12,7 +12,7 @@ window.popup decoration {
 }
 menu {
   padding: 6px;
-  background-color: #232325;
+  background-color: #20242a;
 }
 menu menuitem {
   min-height: 34px;
@@ -20,7 +20,7 @@ menu menuitem {
   border-radius: 8px;
 }
 menu menuitem:hover {
-  background-color: alpha(#d4b06a, 0.18);
+  background-color: alpha(#e4cda9, 0.18);
 }
 
 /* окно входа — карточка, как в Spark: тень снизу (тема Colloid), блик сверху и тонкая
@@ -31,4 +31,21 @@ menu menuitem:hover {
 #restart_dialog {
   box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.15), 0 3px 3px 0 rgba(0, 0, 0, 0.18), 0 3px 6px 0 rgba(0, 0, 0, 0.12),
               inset 0 1px rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+#login_window {
+  border-radius: 16px;
+  border: 1px solid alpha(#e4cda9, 0.25);
+}
+#login_window entry,
+#login_window button {
+  min-height: 34px;
+}
+#login_window button.suggested-action {
+  background-image: none;
+  background-color: #e4cda9;
+  color: #261e15;
+}
+#login_window button.suggested-action:hover {
+  background-color: #f2dfc2;
 }

@@ -14,12 +14,15 @@ REPORT = Path("/run/elitelinux-diagnostics/system.txt")
 def run(*args):
     try:
         return subprocess.run(args, capture_output=True, text=True, timeout=5).stdout
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, FileNotFoundError):
         return ""
 
 
 lines = [datetime.now(timezone.utc).isoformat(), Path("/etc/elite-release").read_text().strip()]
 lines.append(run("timedatectl", "show", "-p", "NTP", "-p", "NTPSynchronized"))
+health = Path("/run/elitelinux-network/health.json")
+if health.is_file():
+    lines.append("Сеть: " + health.read_text().strip())
 for unit in UNITS:
     lines += [unit, run("systemctl", "show", unit, "-p", "ActiveState", "-p", "SubState", "-p", "Result")]
     events = run("journalctl", "--quiet", "--no-pager", "--output=json",

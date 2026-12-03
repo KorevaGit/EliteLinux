@@ -1,0 +1,36 @@
+#!/usr/bin/python3
+"""Measure connectivity independently from the user's desktop session."""
+import json
+import re
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+STATE = Path("/run/elitelinux-network/health.json")
+HOST = "spark.elitesochi.com"
+
+
+def query(*args):
+    try:
+        return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              text=True, timeout=5).stdout.strip()
+    except (subprocess.TimeoutExpired, FileNotFoundError):
+        return ""
+
+
+network = query("/usr/bin/env", "LC_ALL=C", "nmcli", "-t", "-f", "STATE,CONNECTIVITY", "general")
+link, _, connectivity = network.partition(":")
+dns = bool(query("getent", "ahosts", HOST))
+https = query("curl", "--max-time", "4", "--silent", "--output", "/dev/null",
+              "--write-out", "%{http_code}", f"https://{HOST}/")
+data = {
+    "checked_at": datetime.now(timezone.utc).isoformat(),
+    "link": link if re.fullmatch(r"[a-z -]{1,30}", link) else "unknown",
+    "connectivity": connectivity if connectivity in {"none", "portal", "limited", "full"} else "unknown",
+    "dns": dns,
+    "https_status": int(https) if re.fullmatch(r"[1-5][0-9]{2}", https) else 0,
+}
+pending = STATE.with_suffix(".tmp")
+pending.write_text(json.dumps(data) + "\n")
+pending.chmod(0o644)
+pending.replace(STATE)

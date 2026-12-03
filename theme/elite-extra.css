@@ -72,3 +72,30 @@
 .xfce4-panel .tasklist button label {
   margin-top: 2px;
 }
+
+/* Активное окно читается по подложке и полосе даже при слабом контрасте обоев. */
+.xfce4-panel .tasklist button:checked {
+  background-color: alpha(#d0b38b, 0.18);
+  box-shadow: inset 0 -2px #d0b38b;
+}
+#whiskermenu-window .category-button:checked {
+  background-color: alpha(#d0b38b, 0.20);
+  box-shadow: inset 2px 0 #d0b38b;
+}
+
+/* Системные уведомления используют те же поверхности и цвета, что и панель. */
+#XfceNotifyWindow {
+  background-color: @theme_bg_color;
+  border: 1px solid alpha(#d0b38b, 0.40);
+  border-radius: 12px;
+}
+#XfceNotifyWindow label#summary {
+  font-weight: 600;
+}
+
+/* Лёгкий блик на нижней панели. Непрозрачный фон исключает эффект blur. */
+.xfce4-panel.background {
+  background-image: linear-gradient(to bottom,
+    alpha(@theme_fg_color, 0.045), transparent 65%);
+  box-shadow: inset 0 1px alpha(@theme_fg_color, 0.13);
+}

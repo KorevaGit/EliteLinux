@@ -1,0 +1,30 @@
+#!/bin/bash
+# Enable the package-only SSH endpoint on a workstation. Run locally as root.
+set -euo pipefail
+[[ $# == 2 && $EUID == 0 ]] || { echo "Usage: elite-software-enroll SPARK_PUBLIC_KEY SPARK_IP" >&2; exit 2; }
+[[ -x /usr/sbin/sshd ]] || { echo "Install openssh-server before enrollment" >&2; exit 1; }
+keyfile=$1 address=$2
+home=/var/lib/elite-deploy
+account=elite-deploy
+/usr/bin/python3 - "$address" <<'PY'
+import ipaddress, sys
+ip = ipaddress.ip_address(sys.argv[1])
+if not ip.is_private or ip.is_loopback or ip.is_unspecified or ip.is_link_local:
+    sys.exit("Spark source must be a private LAN address")
+PY
+read -r type key _ < "$keyfile"
+[[ $type == ssh-ed25519 && $key =~ ^[A-Za-z0-9+/]{68}={0,2}$ ]] || exit 2
+/usr/bin/ssh-keygen -l -f "$keyfile" >/dev/null
+if ! /usr/bin/getent passwd "$account" >/dev/null; then
+    /usr/sbin/useradd --system --no-create-home --home-dir "$home" --shell /bin/sh "$account"
+fi
+[[ "$(/usr/bin/getent passwd "$account" | cut -d: -f6-7)" == "$home:/bin/sh" ]] || exit 1
+/usr/bin/install -d -o root -g root -m 0755 "$home" "$home/.ssh"
+temp=$(/usr/bin/mktemp)
+trap 'rm -f "$temp"' EXIT
+printf 'restrict,from="%s",command="/usr/lib/elite/elite-software-dispatch" %s %s\n' "$address" "$type" "$key" > "$temp"
+/usr/bin/install -m 0644 -o root -g root "$temp" "$home/.ssh/authorized_keys"
+printf '%s ALL=(root) NOPASSWD: /usr/lib/elite/elite-software-control\n' "$account" > "$temp"
+/usr/sbin/visudo -c -f "$temp" >/dev/null
+/usr/bin/install -m 0440 -o root -g root "$temp" /etc/sudoers.d/elite-deploy
+/usr/bin/systemctl enable --now elitelinux-deploy.service

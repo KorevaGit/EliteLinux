@@ -1,7 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Добавить сетевой принтер
+Name=Принтеры
+Comment=Добавить, переименовать или удалить принтер
 Exec=/usr/lib/elite/elite-printer-menu
 Icon=printer
 Terminal=false
-Categories=System;
+Categories=Settings;HardwareSettings;

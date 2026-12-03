@@ -51,7 +51,7 @@ grep -qx 'Browsing No' /etc/cups/cupsd.conf
 chmod 0755 /usr/lib/elite/elite-printer-menu /usr/lib/elite/elite-printer-queue \
     /usr/lib/elite/elite-cleanup-menu /usr/lib/elite/elite-cleanup-authorize /usr/lib/elite/elite-cleanup \
     /usr/lib/elite/elite-poweroff /usr/lib/elite/elite-linux-update \
-    /usr/lib/elite/elite-linux-diagnostics
+    /usr/lib/elite/elite-linux-diagnostics /usr/lib/elite/elite-sound
 
 # пароль AnyDesk для установщика — только root
 [ -e /etc/elite/anydesk-password ] && chmod 600 /etc/elite/anydesk-password || true

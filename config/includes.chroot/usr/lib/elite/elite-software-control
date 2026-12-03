@@ -1,0 +1,38 @@
+#!/bin/bash
+set -euo pipefail
+[[ $# == 2 && $EUID == 0 ]] || exit 2
+action=$1 package=$2
+case "$package" in gimp|remmina|vlc) ;; *) exit 2 ;; esac
+unit="elite-software-$package.service"
+case "$action" in
+    install)
+        exec 9>"/run/elite-software-$package.lock"
+        /usr/bin/flock 9
+        status=$(/usr/bin/systemctl show "$unit" -p ActiveState --value)
+        case "$status" in active|activating) echo queued; exit 0 ;; esac
+        /usr/bin/systemctl reset-failed "$unit" >/dev/null 2>&1 || :
+        /usr/bin/systemd-run --quiet --no-block --unit="$unit" \
+            -p Type=oneshot -p RemainAfterExit=no -p TimeoutStartSec=45min \
+            --setenv=DEBIAN_FRONTEND=noninteractive \
+            /usr/bin/apt-get -o DPkg::Lock::Timeout=600 -o Dpkg::Options::=--force-confold \
+            -y --no-remove --no-install-recommends install "$package"
+        echo queued
+        ;;
+    console)
+        # Limit the journal to APT for this package and omit URL userinfo.
+        /usr/bin/journalctl --quiet --no-pager --output=cat --unit "$unit" --lines=80 |
+            LC_ALL=C /usr/bin/sed -E 's#(https?://)[^/@[:space:]]+@#\1[redacted]@#g; s#(https?://[^[:space:]?]+)\?[^[:space:]]*#\1?[redacted]#g' |
+            /usr/bin/cut -b 1-300
+        ;;
+    status)
+        state=$(/usr/bin/systemctl show "$unit" -p ActiveState --value)
+        case "$state" in active|activating) echo installing; exit 0 ;; failed) echo failed; exit 0 ;; esac
+        installed=$(/usr/bin/dpkg-query -W -f='${db:Status-Status} ${Version}' "$package" 2>/dev/null) || installed=''
+        if [[ $installed == 'installed '* ]]; then
+            printf '%s\n' "$installed"
+        else
+            echo absent
+        fi
+        ;;
+    *) exit 2 ;;
+esac

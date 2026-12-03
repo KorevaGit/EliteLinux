@@ -1,6 +1,7 @@
 # Печать и сканирование: драйверы основных марок, принтеры и сканеры без драйверов
 # (IPP-over-USB, eSCL/WSD), поиск сетевых устройств, «Печать в PDF»
-printer-driver-all
+printer-driver-all-enforce
+python3-cups
 cups-filters
 ipp-usb
 sane-airscan

@@ -1,0 +1,14 @@
+[Unit]
+Description=Measure connectivity to Spark
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/elite/elite-network-health
+RuntimeDirectory=elitelinux-network
+RuntimeDirectoryPreserve=yes
+UMask=0077
+TimeoutStartSec=20
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
