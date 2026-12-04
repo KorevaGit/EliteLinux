@@ -57,7 +57,7 @@ chown lightdm:lightdm /var/lib/lightdm/.cache/lightdm-gtk-greeter/state
 # --- пароль AnyDesk задаётся при первой загрузке (нужна запущенная служба AnyDesk) ---
 if [ -s /etc/elite/anydesk-password ]; then
     chmod 600 /etc/elite/anydesk-password
-    systemctl enable elite-anydesk-password.service
+    systemctl enable elite-anydesk-password.timer
 fi
 
 # --- имя компьютера: elite- + последние 6 символов MAC первой физической сетевой карты ---

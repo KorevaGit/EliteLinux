@@ -11,6 +11,12 @@ User=root
 ExecStart=/usr/lib/elite/elite-linux-update
 StateDirectory=elitelinux-update
 StateDirectoryMode=0700
+RuntimeDirectory=elitelinux-update-status
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+RuntimeDirectory=elitelinux-update-status
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
 UMask=0077
 Environment=DEBIAN_FRONTEND=noninteractive
 TimeoutStartSec=20min

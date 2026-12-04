@@ -1,0 +1,31 @@
+#!/bin/sh
+# Debian 6.12.118 can hang while initializing a secondary NVIDIA GPU.
+# Keep the Intel display driver active and let fixed kernels load Nouveau again.
+case "$(uname -r)" in
+    6.12.118+deb13-*)
+        intel=no
+        nvidia=no
+        for device in /sys/bus/pci/devices/*; do
+            read -r class < "$device/class" 2>/dev/null || continue
+            case "$class" in 0x03*) ;; *) continue ;; esac
+            read -r vendor < "$device/vendor" 2>/dev/null || continue
+            case "$vendor" in
+                0x8086)
+                    if [ -r "$device/boot_vga" ] && read -r primary < "$device/boot_vga" && [ "$primary" = 1 ]; then
+                        intel=yes
+                    fi
+                    ;;
+                0x10de) nvidia=yes ;;
+            esac
+        done
+        if [ "$intel:$nvidia" = yes:yes ]; then
+            # Reaching this branch on the same boot from both initramfs and the
+            # real root is harmless. Loading Nouveau on request remains possible.
+            case " $(cat /proc/cmdline) " in
+                *" elite.nouveau=allow "*) ;;
+                *) exit 0 ;;
+            esac
+        fi
+        ;;
+esac
+exec /sbin/modprobe --ignore-install nouveau "$@"

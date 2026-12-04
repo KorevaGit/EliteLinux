@@ -23,6 +23,14 @@ files=(
     etc/xdg/mimeapps.list
     usr/lib/elite/elite-desktop-shortcuts
     usr/lib/elite/elite-linux-update usr/lib/elite/elite-linux-diagnostics
+    usr/lib/elite/elite-update usr/lib/elite/elite-update-start
+    usr/lib/elite/elite-nouveau-load
+    usr/lib/elite/elite-anydesk-password
+    etc/systemd/system/elite-anydesk-password.service etc/systemd/system/elite-anydesk-password.timer
+    usr/share/applications/elite-update.desktop
+    usr/share/polkit-1/rules.d/49-elitelinux-update.rules
+    etc/systemd/journald.conf.d/50-elite.conf
+    etc/modprobe.d/60-elite-nouveau.conf etc/initramfs-tools/hooks/elite-nouveau
     usr/lib/elite/elite-network-health usr/lib/elite/elite-software-dispatch usr/lib/elite/elite-software-control usr/lib/elite/elite-software-enroll
     usr/lib/elite/elite-poweroff
     usr/lib/elite/elite-sound usr/share/applications/elite-sound.desktop
@@ -39,7 +47,7 @@ files=(
 )
 for file in "${files[@]}"; do
     mode=0644
-    [[ $file != usr/lib/elite/* ]] || mode=0755
+    case "$file" in usr/lib/elite/*|etc/initramfs-tools/hooks/*) mode=0755 ;; esac
     install -Dm "$mode" "$source/$file" "$dest/$file"
 done
 for unit in "$root"/packaging/systemd/elitelinux-{update,diagnostics,network}.{timer,service}; do
@@ -62,7 +70,7 @@ Package: elitelinux-config
 Version: $version
 Architecture: all
 Maintainer: EliteLinux
-Depends: ca-certificates, curl, openssl, python3, systemd-timesyncd | time-daemon, cups, cups-ipp-utils, gdebi, python3-cups, gvfs-backends, avahi-daemon, libnss-mdns, samba-common, printer-driver-all-enforce, pkexec, yad, alsa-utils, pavucontrol, pulseaudio-utils, python3-gi, gir1.2-gtk-3.0, libnotify-bin, x11-xserver-utils
+Depends: ca-certificates, curl, openssl, python3, systemd-timesyncd | time-daemon, cups, cups-ipp-utils, gdebi, xarchiver, unzip, zip, xdg-utils, python3-cups, gvfs-backends, avahi-daemon, libnss-mdns, samba-common, printer-driver-all-enforce, pkexec, yad, alsa-utils, pavucontrol, pulseaudio-utils, python3-gi, gir1.2-gtk-3.0, libnotify-bin, x11-xserver-utils
 Replaces: xfce4-settings, lxqt-branding-debian
 Description: EliteLinux system settings, diagnostics and update client
 CONTROL
@@ -80,9 +88,23 @@ if [ "$1" = configure ]; then
         done
     fi
     systemctl enable elitelinux-update.timer elitelinux-diagnostics.timer elitelinux-network.timer
+    if [ -s /etc/elite/anydesk-password ]; then
+        # Remove the old multi-user.target dependency from upgraded systems.
+        systemctl disable elite-anydesk-password.service
+        systemctl enable elite-anydesk-password.timer
+    fi
+    if command -v update-initramfs >/dev/null 2>&1; then
+        for image in /boot/initrd.img-6.12.118+deb13-*; do
+            [ -f "$image" ] || continue
+            update-initramfs -u -k "${image#/boot/initrd.img-}"
+        done
+    fi
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload
         systemctl start elitelinux-update.timer elitelinux-diagnostics.timer elitelinux-network.timer
+        if [ -s /etc/elite/anydesk-password ]; then
+            systemctl start elite-anydesk-password.timer
+        fi
     fi
 fi
 POSTINST

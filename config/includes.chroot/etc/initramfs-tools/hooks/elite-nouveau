@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+case "${1:-}" in prereqs) exit 0 ;; esac
+. /usr/share/initramfs-tools/hook-functions
+copy_file config /etc/modprobe.d/60-elite-nouveau.conf
+copy_exec /usr/lib/elite/elite-nouveau-load

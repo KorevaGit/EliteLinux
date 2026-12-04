@@ -2,6 +2,16 @@
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
+  <action id="ru.elite.system-update">
+    <description>Установить подписанные обновления EliteLinux</description>
+    <message>Установить подписанные обновления EliteLinux</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>no</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/elite/elite-update-start</annotate>
+  </action>
   <action id="ru.elite.printer-queue">
     <description>Управление локальными принтерами</description>
     <message>Управление локальными принтерами</message>

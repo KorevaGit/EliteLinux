@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Обновление EliteLinux
+Comment=Проверить и установить обновление системы
+Exec=/usr/lib/elite/elite-update
+Icon=system-software-update
+Terminal=false
+Categories=Settings;
+StartupNotify=true

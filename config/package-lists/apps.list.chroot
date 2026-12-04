@@ -3,6 +3,9 @@ thunar
 thunar-archive-plugin
 gdebi
 xarchiver
+unzip
+zip
+xdg-utils
 xfce4-terminal
 flameshot
 xfce4-taskmanager

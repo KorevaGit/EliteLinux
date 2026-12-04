@@ -1,0 +1,120 @@
+#!/usr/bin/python3
+"""Show the result of the signed EliteLinux update service."""
+import json
+from pathlib import Path
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gio, GLib, Gtk
+
+STARTER = "/usr/lib/elite/elite-update-start"
+STATUS = Path("/run/elitelinux-update-status/status.json")
+CHANNEL_FILES = (Path("/etc/elite/update.json"), Path("/etc/elite/update-public.pem"))
+MESSAGES = {
+    "checking": "Проверяем подписанный канал обновлений…",
+    "downloading": "Загружаем обновление {version}…",
+    "installing": "Устанавливаем обновление {version}…",
+    "current": "Установлена актуальная версия.",
+    "installed": "Обновление {version} установлено.",
+    "failed": "Обновление не удалось. Проверьте сеть и повторите попытку.",
+}
+ACTIVE_PHASES = {"checking", "downloading", "installing"}
+
+
+def installed_version():
+    try:
+        return Path("/etc/elite-release").read_text().strip()
+    except OSError:
+        return "Версия неизвестна"
+
+
+class UpdateWindow(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Обновление EliteLinux")
+        self.set_default_size(485, 225)
+        self.set_titlebar(Gtk.HeaderBar(title="Обновление EliteLinux", show_close_button=True))
+        self.operation = None
+        self.request_error = False
+        self.refresh_source = None
+        self.connect("destroy", self.stop_refresh)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22)
+        self.add(body)
+        self.version = Gtk.Label(xalign=0)
+        self.version.get_style_context().add_class("title")
+        body.pack_start(self.version, False, False, 0)
+        self.status = Gtk.Label(xalign=0, wrap=True)
+        body.pack_start(self.status, True, True, 0)
+        footer = Gtk.Box(spacing=10)
+        body.pack_end(footer, False, False, 0)
+        self.spinner = Gtk.Spinner()
+        footer.pack_start(self.spinner, False, False, 0)
+        self.button = Gtk.Button(label="Проверить и установить")
+        self.button.get_style_context().add_class("suggested-action")
+        self.button.connect("clicked", self.start_update)
+        footer.pack_end(self.button, False, False, 0)
+        self.show_all()
+        self.refresh()
+        self.refresh_source = GLib.timeout_add(800, self.refresh)
+
+    def stop_refresh(self, _widget):
+        if self.refresh_source is not None:
+            GLib.source_remove(self.refresh_source)
+            self.refresh_source = None
+
+    def refresh(self):
+        self.version.set_text(installed_version())
+        try:
+            state = json.loads(STATUS.read_text())
+        except (OSError, ValueError):
+            state = {}
+        phase = state.get("phase")
+        message = MESSAGES.get(phase, "Проверьте наличие обновления EliteLinux.")
+        configured = all(path.is_file() for path in CHANNEL_FILES)
+        self.button.set_sensitive(configured and self.operation is None)
+        if not configured:
+            message = "Канал обновлений не настроен. Обратитесь в поддержку."
+        if self.operation is not None and phase not in ACTIVE_PHASES:
+            message = MESSAGES["checking"]
+        if self.request_error:
+            message = "Не удалось выполнить обновление. Проверьте сеть или обратитесь в поддержку."
+        self.status.set_text(message.format(version=state.get("version") or ""))
+        return GLib.SOURCE_CONTINUE
+
+    def start_update(self, _button):
+        # Polkit authorizes a fixed command with no additional arguments.
+        self.request_error = False
+        self.button.set_sensitive(False)
+        self.spinner.start()
+        self.status.set_text(MESSAGES["checking"])
+        try:
+            self.operation = Gio.Subprocess.new(
+                ["/usr/bin/pkexec", STARTER],
+                Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE,
+            )
+        except GLib.Error:
+            self.finish(None, None)
+            return
+        self.operation.wait_check_async(None, self.finish)
+
+    def finish(self, process, result):
+        self.operation = None
+        if self.refresh_source is None:
+            return
+        self.spinner.stop()
+        self.request_error = process is None
+        if process is not None:
+            try:
+                process.wait_check_finish(result)
+            except GLib.Error:
+                self.request_error = True
+        self.refresh()
+
+
+def activate(app):
+    (app.get_active_window() or UpdateWindow(app)).present()
+
+
+if __name__ == "__main__":
+    app = Gtk.Application(application_id="ru.elite.Update")
+    app.connect("activate", activate)
+    raise SystemExit(app.run())

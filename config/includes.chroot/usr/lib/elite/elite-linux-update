@@ -15,6 +15,15 @@ KEY = Path("/etc/elite/update-public.pem")
 SIP_CONFIG = Path("/opt/elitesip/provisioning.json")
 PACKAGE = "elitelinux-config"
 MAX_PACKAGE = 100 * 1024 * 1024
+STATUS = Path("/run/elitelinux-update-status/status.json")
+
+
+def publish_status(phase, version=None):
+    with tempfile.NamedTemporaryFile(mode="w", dir=STATUS.parent, delete=False) as pending:
+        json.dump({"phase": phase, "version": version}, pending)
+        path = Path(pending.name)
+    path.chmod(0o644)
+    path.replace(STATUS)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -96,21 +105,30 @@ def update():
             raise ValueError("Недопустимая версия EliteLinux")
         if not subprocess.run(["dpkg", "--compare-versions", version, "gt", current], check=False).returncode == 0:
             print(f"EliteLinux {current}: обновление не требуется", flush=True)
+            publish_status("current", current)
             return
         size = release["size"]
         digest = release["sha256"]
         if type(size) is not int or not 0 < size <= MAX_PACKAGE or not re.fullmatch(r"[0-9a-f]{64}", digest):
             raise ValueError("Недопустимый размер или SHA-256 пакета")
         package = directory / f"{PACKAGE}_{version}_all.deb"
+        publish_status("downloading", version)
         if download(opener, base, f"{prefix}/{package.name}", package, size, headers) != (size, digest):
             raise ValueError("Пакет не совпадает с подписанным манифестом")
         if (package_field(package, "Package"), package_field(package, "Version"),
                 package_field(package, "Architecture")) != (PACKAGE, version, "all"):
             raise ValueError("Неверные метаданные пакета EliteLinux")
         print(f"Установка EliteLinux {version}", flush=True)
+        publish_status("installing", version)
         command("apt-get", "-o", "DPkg::Lock::Timeout=120", "-y", "--no-remove", "--no-install-recommends", "-o", "Dpkg::Options::=--force-confold", "install", str(package))
         print(f"Установлен EliteLinux {version}", flush=True)
+        publish_status("installed", version)
 
 
 if __name__ == "__main__":
-    update()
+    publish_status("checking")
+    try:
+        update()
+    except Exception:
+        publish_status("failed")
+        raise

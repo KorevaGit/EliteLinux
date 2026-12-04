@@ -8,6 +8,9 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
         fi
         echo "{}"
         ;;
+    diagnostics)
+        exec /usr/bin/cat /run/elitelinux-diagnostics/system.txt
+        ;;
     'install gimp'|'install remmina'|'install vlc'|'status gimp'|'status remmina'|'status vlc'|'console gimp'|'console remmina'|'console vlc')
         read -r action package <<< "$SSH_ORIGINAL_COMMAND"
         exec /usr/bin/sudo -n /usr/lib/elite/elite-software-control "$action" "$package"

@@ -9,6 +9,13 @@ import subprocess
 UNITS = ("elitelinux-update.service", "systemd-timesyncd.service", "cups.service",
          "NetworkManager.service", "apt-daily-upgrade.service")
 REPORT = Path("/run/elitelinux-diagnostics/system.txt")
+BOOT_HINTS = {
+    "nouveau": r"\bnouveau\b",
+    "gpu": r"GPU (?:fault|hang|reset)|\bdrm\b.*(?:error|failed|timeout)",
+    "kernel-stall": r"soft lockup|hard lockup|blocked for more than|RCU stall",
+    "storage": r"I/O error|nvme.*(?:timeout|reset)|EXT4-fs error",
+    "shutdown-timeout": r"stop job.*timed out|shutdown.*(?:timeout|timed out)",
+}
 
 
 def run(*args):
@@ -19,6 +26,15 @@ def run(*args):
 
 
 lines = [datetime.now(timezone.utc).isoformat(), Path("/etc/elite-release").read_text().strip()]
+lines.append("Ядро: " + run("uname", "-r").strip())
+previous = run("journalctl", "--boot=-1", "--no-pager", "--quiet",
+               "--priority=warning", "--output=cat", "--lines=300")
+if previous:
+    counts = {name: sum(bool(re.search(pattern, event, re.IGNORECASE))
+                        for event in previous.splitlines())
+              for name, pattern in BOOT_HINTS.items()}
+    lines.append("Предыдущая загрузка, признаки в журнале: " +
+                 ", ".join(f"{name}={count}" for name, count in counts.items()))
 lines.append(run("timedatectl", "show", "-p", "NTP", "-p", "NTPSynchronized"))
 health = Path("/run/elitelinux-network/health.json")
 if health.is_file():
