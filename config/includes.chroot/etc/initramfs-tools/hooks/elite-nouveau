@@ -1,6 +1,10 @@
 #!/bin/sh
 set -e
 case "${1:-}" in prereqs) exit 0 ;; esac
+
+# mkinitramfs already includes modprobe.d. A staged dpkg hook can run
+# before the executable is unpacked; postinst regenerates the final image.
+helper=/usr/lib/elite/elite-nouveau-load
+[ -x "$helper" ] || exit 0
 . /usr/share/initramfs-tools/hook-functions
-copy_file config /etc/modprobe.d/60-elite-nouveau.conf
-copy_exec /usr/lib/elite/elite-nouveau-load
+copy_exec "$helper"

@@ -12,10 +12,10 @@ navigation: widget
 strings:
     productName:         EliteLinux
     shortProductName:    EliteLinux
-    version:             1.0.5
-    shortVersion:        1.0.5
-    versionedName:       EliteLinux 1.0.5
-    shortVersionedName:  EliteLinux 1.0.5
+    version:             1.0.6
+    shortVersion:        1.0.6
+    versionedName:       EliteLinux 1.0.6
+    shortVersionedName:  EliteLinux 1.0.6
     bootloaderEntryName: EliteLinux
     productUrl:          ""
     supportUrl:          ""
