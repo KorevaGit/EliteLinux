@@ -53,6 +53,8 @@ def contents(p, desktop=False):
         else:
             continue
         if desktop and (child.name.startswith('.') or child.suffix == '.desktop'): continue
+        # памятка сотруднику (elite-desktop-shortcuts) остаётся на рабочем столе
+        if desktop and child.name == 'Памятка_обучение_Офис.pdf': continue
         name = re.sub(r'[^\w]', '', child.name.lower()).replace('обс','obs')
         recording = re.search(r'запис|запесь|запсиь|зпись|запсь|recor|rekord', name) or name == 'obs'
         if desktop and child.is_dir() and not child.is_symlink() and recording:
