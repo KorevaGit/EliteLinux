@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Экран
+Comment=Яркость, тёплый оттенок, тема и размер текста
+Exec=/usr/lib/elite/elite-tray --screen-settings
+Icon=video-display
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=яркость;экран;тема;цвет;оттенок;brightness;display;

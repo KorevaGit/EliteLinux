@@ -1,0 +1,185 @@
+#!/usr/bin/python3
+"""Date, time and NTP synchronisation through systemd-timedated."""
+from datetime import datetime
+
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk
+
+
+def caption(text, style=None):
+    label = Gtk.Label(label=text, xalign=0, wrap=True)
+    if style:
+        label.get_style_context().add_class(style)
+    return label
+
+
+def spin(upper):
+    button = Gtk.SpinButton.new_with_range(0, upper, 1)
+    button.set_numeric(True)
+    button.set_wrap(True)
+    button.set_width_chars(2)
+    button.connect("output", lambda entry: entry.set_text(f"{entry.get_value_as_int():02d}") or True)
+    return button
+
+
+class DateTimeWindow(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Дата и время")
+        self.set_default_size(520, 560)
+        titlebar = Gtk.HeaderBar(show_close_button=True)
+        titlebar.set_title("Настройки системы")
+        self.set_titlebar(titlebar)
+        self.get_style_context().add_class("elite-datetime")
+        self.updating = False
+        self.edited = False
+        self.timedate = Gio.DBusProxy.new_for_bus_sync(
+            Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None, "org.freedesktop.timedate1",
+            "/org/freedesktop/timedate1", "org.freedesktop.timedate1", None)
+        self.timedate.connect("g-properties-changed", lambda *_: self.refresh())
+
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22)
+        self.add(body)
+        body.pack_start(caption("Дата и время", "datetime-title"), False, False, 0)
+
+        sync_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        sync_card.get_style_context().add_class("datetime-card")
+        row = Gtk.Box(spacing=10)
+        row.pack_start(caption("Синхронизировать время через интернет", "datetime-card-title"), True, True, 0)
+        self.ntp = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.ntp.get_accessible().set_name("Синхронизировать время через интернет")
+        self.ntp.connect("state-set", self.set_ntp)
+        row.pack_end(self.ntp, False, False, 0)
+        sync_card.pack_start(row, False, False, 0)
+        self.sync_state = caption("", "datetime-muted")
+        sync_card.pack_start(self.sync_state, False, False, 0)
+        body.pack_start(sync_card, False, False, 0)
+
+        self.manual = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.manual.get_style_context().add_class("datetime-card")
+        self.manual.pack_start(caption("Вручную", "datetime-card-title"), False, False, 0)
+        self.calendar = Gtk.Calendar()
+        self.calendar.connect("day-selected", self.mark_edited)
+        self.manual.pack_start(self.calendar, False, False, 0)
+        clock = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+        clock.pack_start(caption("Время"), False, False, 6)
+        self.hour, self.minute, self.second = spin(23), spin(59), spin(59)
+        for name, button in (("Часы", self.hour), ("Минуты", self.minute), ("Секунды", self.second)):
+            button.get_accessible().set_name(name)
+            button.connect("value-changed", self.mark_edited)
+            if button is not self.hour:
+                clock.pack_start(caption(":"), False, False, 0)
+            clock.pack_start(button, False, False, 0)
+        self.manual.pack_start(clock, False, False, 0)
+        actions = Gtk.Box(spacing=10)
+        now = Gtk.Button.new_with_label("Сейчас")
+        now.connect("clicked", self.reset)
+        actions.pack_start(now, False, False, 0)
+        self.apply = Gtk.Button.new_with_label("Установить")
+        self.apply.get_style_context().add_class("suggested-action")
+        self.apply.connect("clicked", self.set_time)
+        actions.pack_end(self.apply, False, False, 0)
+        self.manual.pack_start(actions, False, False, 0)
+        body.pack_start(self.manual, False, False, 0)
+
+        self.status = caption("", "datetime-muted")
+        body.pack_start(self.status, False, False, 0)
+
+        self.refresh()
+        self.reset()
+        self.timer = GLib.timeout_add_seconds(1, self.tick)
+        self.connect("destroy", lambda _: GLib.source_remove(self.timer))
+        self.show_all()
+
+    def prop(self, name, default=None):
+        value = self.timedate.get_cached_property(name)
+        return value.unpack() if value is not None else default
+
+    def refresh(self):
+        ntp = bool(self.prop("NTP", False))
+        self.updating = True
+        self.ntp.set_state(ntp)
+        self.ntp.set_sensitive(bool(self.prop("CanNTP", True)))
+        self.updating = False
+        if ntp:
+            synced = "синхронизировано" if self.prop("NTPSynchronized") else "ждём связи с сервером времени"
+            self.sync_state.set_text(f"Время устанавливается автоматически: {synced}.")
+        else:
+            self.sync_state.set_text("Синхронизация выключена — время задаётся вручную.")
+        self.manual.set_sensitive(not ntp)
+        return GLib.SOURCE_REMOVE
+
+    def tick(self):
+        if not self.edited:
+            self.reset()
+        return GLib.SOURCE_CONTINUE
+
+    def reset(self, *_):
+        now = datetime.now()
+        self.updating = True
+        self.calendar.select_month(now.month - 1, now.year)
+        self.calendar.select_day(now.day)
+        self.hour.set_value(now.hour)
+        self.minute.set_value(now.minute)
+        self.second.set_value(now.second)
+        self.updating = False
+        self.edited = False
+
+    def mark_edited(self, *_):
+        if not self.updating:
+            self.edited = True
+
+    def call(self, method, args, done):
+        def finished(proxy, result):
+            try:
+                proxy.call_finish(result)
+                self.status.set_text(done)
+            except GLib.Error as error:
+                denied = "NotAuthorized" in error.message or "AccessDenied" in error.message
+                self.status.set_text("Нет прав на изменение времени." if denied
+                                     else f"Не удалось применить: {error.message}")
+            self.refresh()
+        # interactive=True: polkit спросит пароль администратора, если правило не разрешает
+        self.timedate.call(method, args, Gio.DBusCallFlags.ALLOW_INTERACTIVE_AUTHORIZATION,
+                           -1, None, finished)
+
+    def set_ntp(self, switch, state):
+        if not self.updating:
+            self.call("SetNTP", GLib.Variant("(bb)", (state, True)),
+                      "Синхронизация включена." if state else "Синхронизация выключена.")
+        return True
+
+    def set_time(self, _):
+        year, month, day = self.calendar.get_date()
+        moment = datetime(year, month + 1, day, self.hour.get_value_as_int(),
+                          self.minute.get_value_as_int(), self.second.get_value_as_int())
+        usec = int(moment.astimezone().timestamp() * 1_000_000)
+        self.edited = False
+        self.call("SetTime", GLib.Variant("(xbb)", (usec, False, True)),
+                  "Время установлено: " + moment.strftime("%d.%m.%Y %H:%M:%S"))
+
+
+def activate(app):
+    if window := app.get_active_window():
+        window.present()
+        return
+    css = Gtk.CssProvider()
+    css.load_from_data(b"""
+      .elite-datetime .datetime-title { font-size: 24pt; font-weight: 700; }
+      .elite-datetime .datetime-card-title { font-size: 12pt; font-weight: 600; }
+      .elite-datetime .datetime-muted { color: shade(@theme_fg_color, 0.83); }
+      .elite-datetime .datetime-card { padding: 14px; border-radius: 14px;
+        border: 1px solid alpha(@theme_fg_color, 0.16);
+        background-color: alpha(@theme_fg_color, 0.045);
+        background-image: linear-gradient(to bottom, alpha(@theme_fg_color, 0.035), transparent 70%);
+        box-shadow: inset 0 1px alpha(@theme_fg_color, 0.08), 0 2px 6px rgba(0, 0, 0, 0.13); }
+    """)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    DateTimeWindow(app).present()
+
+
+if __name__ == "__main__":
+    app = Gtk.Application(application_id="ru.elite.DateTime", flags=Gio.ApplicationFlags.FLAGS_NONE)
+    app.connect("activate", activate)
+    raise SystemExit(app.run())

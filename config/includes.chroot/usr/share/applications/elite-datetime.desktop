@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Дата и время
+Comment=Установить дату и время, включить или выключить синхронизацию
+Exec=/usr/lib/elite/elite-datetime
+Icon=preferences-system-time
+Terminal=false
+Categories=Settings;SystemSettings;

@@ -19,4 +19,4 @@ RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 UMask=0077
 Environment=DEBIAN_FRONTEND=noninteractive
-TimeoutStartSec=20min
+TimeoutStartSec=40min

@@ -6,6 +6,8 @@ live-config-systemd
 # без них live-config не создаёт пользователя и не включает автовход
 user-setup
 sudo
+# канал управления из Spark (elitelinux-deploy, порт 22222); обычный sshd выключен
+openssh-server
 locales
 # hwclock: Calamares пишет время в часы платы (без него — предупреждение в журнале установки)
 util-linux-extra

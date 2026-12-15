@@ -120,7 +120,11 @@ def update():
             raise ValueError("Неверные метаданные пакета EliteLinux")
         print(f"Установка EliteLinux {version}", flush=True)
         publish_status("installing", version)
-        command("apt-get", "-o", "DPkg::Lock::Timeout=120", "-y", "--no-remove", "--no-install-recommends", "-o", "Dpkg::Options::=--force-confold", "install", str(package))
+        # Свежие списки нужны, если у новой версии появились зависимости; нет сети до
+        # зеркал — ставим с теми списками, что есть.
+        subprocess.run(["apt-get", "-o", "DPkg::Lock::Timeout=600", "-o", "Acquire::Retries=2", "update"],
+                       check=False, timeout=600)
+        command("apt-get", "-o", "DPkg::Lock::Timeout=600", "-y", "--no-remove", "--no-install-recommends", "-o", "Dpkg::Options::=--force-confold", "install", str(package))
         print(f"Установлен EliteLinux {version}", flush=True)
         publish_status("installed", version)
 

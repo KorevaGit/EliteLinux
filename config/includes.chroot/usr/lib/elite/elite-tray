@@ -1,0 +1,505 @@
+#!/usr/bin/python3
+"""EliteLinux tray: battery with power profiles and lid actions, screen brightness and theme."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import gi
+gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk
+
+CONFIG = Path(GLib.get_user_config_dir()) / "elite" / "display.json"
+POWER_MODE = Path("/var/lib/elitelinux-config/power-mode")
+POWER_HELPER = "/usr/lib/elite/elite-power-mode"
+BACKLIGHT = Path("/sys/class/backlight")
+PROFILES = (("performance", "Быстродействие", "Максимальная скорость, батарея садится быстрее"),
+            ("balanced", "Баланс", "Скорость и время работы поровну"),
+            ("power-saver", "Энергосбережение", "Дольше от батареи, работа медленнее"))
+# значения LidTriggerAction из xfce4-power-manager 4.20 (common/xfpm-enum-glib.h)
+LID_ACTIONS = ((3, "Заблокировать экран"), (1, "Спящий режим"), (0, "Выключить только экран"),
+               (4, "Ничего не делать"), (6, "Выключить компьютер"))
+XFPM = ("xfconf-query", "-c", "xfce4-power-manager")
+DEFAULTS = {"brightness": 100, "warmth": 0, "gamma": 100}
+
+
+def run(*args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def caption(text, style=None, xalign=0):
+    label = Gtk.Label(label=text, xalign=xalign, wrap=True)
+    if style:
+        label.get_style_context().add_class(style)
+    return label
+
+
+def system_proxy(name, path, interface):
+    try:
+        return Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None,
+                                              name, path, interface, None)
+    except GLib.Error:
+        return None
+
+
+def load_display():
+    try:
+        return {**DEFAULTS, **json.loads(CONFIG.read_text())}
+    except (OSError, ValueError):
+        return dict(DEFAULTS)
+
+
+def save_display(settings):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(settings))
+
+
+class Display:
+    """Hardware backlight through logind, otherwise software brightness through xrandr."""
+
+    def __init__(self):
+        self.settings = load_display()
+        self.device = self.backlight()
+        self.session = system_proxy("org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+                                    "org.freedesktop.login1.Session")
+
+    @staticmethod
+    def backlight():
+        """Prefer firmware, then platform, then raw devices — the order systemd uses.
+
+        Laptops often expose two (acpi_video0 and radeon_bl0); the first by name may be dead.
+        """
+        order = {"firmware": 0, "platform": 1, "raw": 2}
+
+        def rank(device):
+            try:
+                return order.get((device / "type").read_text().strip(), 3)
+            except OSError:
+                return 3
+        devices = [d for d in sorted(BACKLIGHT.glob("*")) if (d / "max_brightness").exists()]
+        return min(devices, key=rank, default=None)
+
+    def custom_color(self):
+        return any(self.settings[key] != DEFAULTS[key] for key in ("warmth", "gamma")) or \
+            (not self.device and self.settings["brightness"] != DEFAULTS["brightness"])
+
+    def outputs(self):
+        return [line.split()[0] for line in run("xrandr", "--query").splitlines() if " connected" in line]
+
+    def brightness(self):
+        if self.device:
+            try:
+                top = int((self.device / "max_brightness").read_text())
+                return round(int((self.device / "brightness").read_text()) * 100 / top)
+            except (OSError, ValueError):
+                pass
+        return self.settings["brightness"]
+
+    def set_brightness(self, percent):
+        percent = max(5, min(100, int(percent)))
+        if self.device and self.session:
+            top = int((self.device / "max_brightness").read_text())
+            self.session.call("SetBrightness", GLib.Variant("(ssu)", ("backlight", self.device.name,
+                              max(1, round(top * percent / 100)))), Gio.DBusCallFlags.NONE, -1, None, None)
+        else:
+            self.settings["brightness"] = percent
+            self.apply_color()
+        save_display(self.settings)
+
+    def apply_color(self):
+        warmth = self.settings["warmth"] / 100
+        gamma = self.settings["gamma"] / 100
+        red, green, blue = (gamma, gamma * (1 - 0.18 * warmth), gamma * (1 - 0.42 * warmth))
+        level = 1.0 if self.device else self.settings["brightness"] / 100
+        for output in self.outputs():
+            run("xrandr", "--output", output, "--brightness", f"{level:.2f}",
+                "--gamma", f"{red:.2f}:{green:.2f}:{blue:.2f}")
+
+    def update(self, **values):
+        self.settings.update(values)
+        save_display(self.settings)
+        self.apply_color()
+
+
+def theme():
+    return "light" if run("xfconf-query", "-c", "xsettings", "-p", "/Net/ThemeName") == "Elite-Light" else "dark"
+
+
+class Popup(Gtk.Window):
+    """Borderless window above a tray icon, closed when it loses focus."""
+
+    def __init__(self, icon):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.icon = icon
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_keep_above(True)
+        self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
+        self.get_style_context().add_class("elite-tray-popup")
+        self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
+        self.body.set_size_request(320, -1)
+        self.add(self.body)
+        self.hidden_at = 0
+        self.connect("focus-out-event", lambda *_: self.close_popup())
+        self.connect("key-press-event", lambda _, e: e.keyval == Gdk.KEY_Escape and self.hide())
+
+    def close_popup(self):
+        self.hide()
+        self.hidden_at = GLib.get_monotonic_time()
+
+    def toggle(self):
+        # щелчок по значку при открытом окне сначала снимает фокус — окно уже закрылось
+        if self.get_visible() or GLib.get_monotonic_time() - self.hidden_at < 300_000:
+            self.close_popup()
+            return
+        self.refresh()
+        self.show_all()
+        ok, _, area, _ = self.icon.get_geometry()
+        width, height = self.get_preferred_size()[1].width, self.get_preferred_size()[1].height
+        monitor = Gdk.Display.get_default().get_monitor_at_point(area.x, area.y).get_workarea() if ok else None
+        if ok:
+            x = min(max(area.x + area.width // 2 - width // 2, monitor.x + 8), monitor.x + monitor.width - width - 8)
+            y = area.y - height - 8 if area.y > monitor.y + monitor.height // 2 else area.y + area.height + 8
+            self.move(x, y)
+        self.present_with_time(Gtk.get_current_event_time())
+
+    def refresh(self):
+        pass
+
+
+class BatteryPopup(Popup):
+    def __init__(self, icon, app):
+        super().__init__(icon)
+        self.app = app
+        self.updating = False
+        self.upower = system_proxy("org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
+                                   "org.freedesktop.UPower.Device")
+        self.title = caption("", "tray-title")
+        self.body.pack_start(self.title, False, False, 0)
+        self.detail = caption("", "tray-muted")
+        self.body.pack_start(self.detail, False, False, 0)
+        self.body.pack_start(caption("Режим работы", "tray-section"), False, False, 0)
+        self.buttons = {}
+        group = None
+        for key, name, hint in PROFILES:
+            button = Gtk.RadioButton.new_with_label_from_widget(group, name)
+            button.set_tooltip_text(hint)
+            button.connect("toggled", self.select_profile, key)
+            group = group or button
+            self.buttons[key] = button
+            self.body.pack_start(button, False, False, 0)
+        self.profile_note = caption("", "tray-muted")
+        self.body.pack_start(self.profile_note, False, False, 0)
+        lid = Gtk.Button.new_with_label("Действия при закрытии крышки…")
+        lid.connect("clicked", lambda _: (self.hide(), LidDialog().present()))
+        self.body.pack_start(lid, False, False, 0)
+        more = Gtk.Button.new_with_label("Все настройки питания")
+        more.connect("clicked", lambda _: (self.hide(), subprocess.Popen(["xfce4-power-manager-settings"])))
+        self.body.pack_start(more, False, False, 0)
+        if self.upower:
+            self.upower.connect("g-properties-changed", lambda *_: self.update_icon())
+        self.update_icon()
+
+    def prop(self, proxy, name, default=None):
+        value = proxy.get_cached_property(name) if proxy else None
+        return value.unpack() if value is not None else default
+
+    def present(self):
+        # Type 2 — батарея; IsPresent у DisplayDevice отражает наличие батарей у ноутбука
+        return bool(self.prop(self.upower, "IsPresent")) and self.prop(self.upower, "Type") == 2
+
+    @staticmethod
+    def mode():
+        try:
+            mode = POWER_MODE.read_text().strip()
+        except OSError:
+            mode = ""
+        return mode if mode in [key for key, _, _ in PROFILES] else "performance"
+
+    def select_profile(self, button, key):
+        if self.updating or not button.get_active():
+            return
+        self.profile_note.set_text("")
+        try:
+            # polkit (ru.elite.power-mode) разрешает это активному сеансу без пароля
+            process = Gio.Subprocess.new(["pkexec", POWER_HELPER, "set", key], Gio.SubprocessFlags.NONE)
+            process.wait_async(None, self.after_set)
+        except GLib.Error:
+            self.after_set(None, None)
+
+    def after_set(self, process, result):
+        if process is None or not process.wait_finish(result) or process.get_exit_status() != 0:
+            self.profile_note.set_text("Не удалось сменить режим работы.")
+        self.refresh_modes()
+
+    def battery_text(self):
+        percent = round(self.prop(self.upower, "Percentage", 0))
+        state = self.prop(self.upower, "State", 0)
+        seconds = self.prop(self.upower, "TimeToFull" if state == 1 else "TimeToEmpty", 0)
+        left = f"{seconds // 3600} ч {seconds % 3600 // 60:02d} мин" if seconds else ""
+        status = {1: "заряжается" + (f", до полной {left}" if left else ""),
+                  2: "от батареи" + (f", осталось {left}" if left else ""),
+                  4: "заряжена", 5: "ждёт зарядки", 6: "разряжается медленно"}.get(state, "")
+        return percent, status
+
+    def update_icon(self):
+        visible = self.present()
+        self.icon.set_visible(visible)
+        if visible:
+            percent, status = self.battery_text()
+            self.icon.set_from_icon_name(self.prop(self.upower, "IconName") or "battery")
+            self.icon.set_tooltip_text(f"Батарея {percent} %" + (f" — {status}" if status else ""))
+            if self.get_visible():
+                self.refresh()
+
+    def refresh(self):
+        percent, status = self.battery_text()
+        self.title.set_text(f"Батарея {percent} %")
+        self.detail.set_text(status.capitalize())
+        self.refresh_modes()
+
+    def refresh_modes(self):
+        self.updating = True
+        self.buttons[self.mode()].set_active(True)
+        self.updating = False
+
+
+class LidDialog(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Закрытие крышки")
+        self.set_titlebar(Gtk.HeaderBar(title="Закрытие крышки", show_close_button=True))
+        self.set_resizable(False)
+        grid = Gtk.Grid(row_spacing=12, column_spacing=14, margin=20)
+        self.add(grid)
+        grid.attach(caption("Что делать, когда крышку ноутбука закрывают:", "tray-muted"), 0, 0, 2, 1)
+        for row, (key, name) in enumerate((("lid-action-on-battery", "От батареи"),
+                                           ("lid-action-on-ac", "От сети")), start=1):
+            combo = Gtk.ComboBoxText()
+            for value, label in LID_ACTIONS:
+                combo.append(str(value), label)
+            current = run(*XFPM, "-p", f"/xfce4-power-manager/{key}") or "3"
+            if not combo.set_active_id(current):
+                combo.set_active_id("3")
+            combo.connect("changed", self.changed, key)
+            grid.attach(caption(name), 0, row, 1, 1)
+            grid.attach(combo, 1, row, 1, 1)
+        self.show_all()
+
+    def changed(self, combo, key):
+        run(*XFPM, "-p", f"/xfce4-power-manager/{key}", "-n", "-t", "uint", "-s", combo.get_active_id())
+        # крышку обрабатывает xfce4-power-manager, а не logind
+        run(*XFPM, "-p", "/xfce4-power-manager/logind-handle-lid-switch", "-n", "-t", "bool", "-s", "false")
+
+
+def theme_switch(on_change=None):
+    box = Gtk.Box(spacing=0)
+    box.get_style_context().add_class("linked")
+    dark = Gtk.RadioButton.new_with_label(None, "Тёмная")
+    light = Gtk.RadioButton.new_with_label_from_widget(dark, "Светлая")
+    for button, mode in ((dark, "dark"), (light, "light")):
+        button.set_mode(False)
+        button.set_hexpand(True)
+        box.pack_start(button, True, True, 0)
+
+    def sync():
+        (light if theme() == "light" else dark).set_active(True)
+
+    def toggled(button, mode):
+        if button.get_active() and theme() != mode:
+            subprocess.Popen(["/usr/lib/elite/elite-theme", mode])
+            if on_change:
+                on_change()
+    sync()
+    dark.connect("toggled", toggled, "dark")
+    light.connect("toggled", toggled, "light")
+    box.sync = sync
+    return box
+
+
+def scale(lower, upper, value, fmt="{:.0f} %"):
+    widget = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, lower, upper, 1)
+    widget.set_digits(0)
+    widget.set_value(value)
+    widget.set_value_pos(Gtk.PositionType.RIGHT)
+    widget.set_hexpand(True)
+    widget.connect("format-value", lambda _, v: fmt.format(v))
+    return widget
+
+
+def debounced(callback, delay=120):
+    timer = [0]
+
+    def handler(widget):
+        if timer[0]:
+            GLib.source_remove(timer[0])
+
+        def fire():
+            timer[0] = 0
+            callback(widget.get_value())
+            return GLib.SOURCE_REMOVE
+        timer[0] = GLib.timeout_add(delay, fire)
+    return handler
+
+
+class ScreenPopup(Popup):
+    def __init__(self, icon, app, display):
+        super().__init__(icon)
+        self.app, self.display = app, display
+        self.body.pack_start(caption("Экран", "tray-title"), False, False, 0)
+        row = Gtk.Box(spacing=10)
+        row.pack_start(Gtk.Image.new_from_icon_name("display-brightness-symbolic", Gtk.IconSize.MENU), False, False, 0)
+        self.brightness = scale(5, 100, display.brightness())
+        self.brightness.get_accessible().set_name("Яркость")
+        self.brightness.connect("value-changed", debounced(display.set_brightness))
+        row.pack_start(self.brightness, True, True, 0)
+        self.body.pack_start(row, False, False, 0)
+        self.body.pack_start(caption("Тема", "tray-section"), False, False, 0)
+        self.theme = theme_switch()
+        self.body.pack_start(self.theme, False, False, 0)
+        more = Gtk.Button.new_with_label("Все настройки экрана")
+        more.connect("clicked", lambda _: (self.hide(), app.show_display_settings()))
+        self.body.pack_start(more, False, False, 0)
+
+    def refresh(self):
+        self.brightness.set_value(self.display.brightness())
+        self.theme.sync()
+
+
+class DisplayWindow(Gtk.ApplicationWindow):
+    def __init__(self, app, display):
+        super().__init__(application=app, title="Экран")
+        self.set_default_size(560, 560)
+        titlebar = Gtk.HeaderBar(show_close_button=True)
+        titlebar.set_title("Настройки системы")
+        self.set_titlebar(titlebar)
+        self.get_style_context().add_class("elite-tray-window")
+        self.display = display
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=22)
+        self.add(body)
+        body.pack_start(caption("Экран", "tray-big-title"), False, False, 0)
+
+        card = self.card(body, "Яркость и цвет")
+        grid = Gtk.Grid(row_spacing=10, column_spacing=12)
+        card.pack_start(grid, False, False, 0)
+        settings = display.settings
+        self.brightness = scale(5, 100, display.brightness())
+        self.brightness.connect("value-changed", debounced(display.set_brightness))
+        self.warmth = scale(0, 100, settings["warmth"])
+        self.warmth.connect("value-changed", debounced(lambda v: display.update(warmth=int(v))))
+        self.gamma = scale(60, 140, settings["gamma"])
+        self.gamma.add_mark(100, Gtk.PositionType.BOTTOM, None)
+        self.gamma.connect("value-changed", debounced(lambda v: display.update(gamma=int(v))))
+        for row, (name, widget, hint) in enumerate((
+                ("Яркость", self.brightness, "Подсветка экрана ноутбука или яркость изображения"),
+                ("Тёплый оттенок", self.warmth, "Меньше синего — глаза устают меньше вечером"),
+                ("Гамма", self.gamma, "Светлее или темнее полутона, не меняя белый и чёрный"))):
+            label = caption(name)
+            label.set_tooltip_text(hint)
+            widget.get_accessible().set_name(name)
+            grid.attach(label, 0, row, 1, 1)
+            grid.attach(widget, 1, row, 1, 1)
+        reset = Gtk.Button.new_with_label("Сбросить цвет")
+        reset.set_halign(Gtk.Align.END)
+        reset.connect("clicked", self.reset)
+        card.pack_start(reset, False, False, 0)
+
+        card = self.card(body, "Оформление")
+        card.pack_start(theme_switch(), False, False, 0)
+        scale_row = Gtk.Box(spacing=12)
+        scale_row.pack_start(caption("Размер текста"), False, False, 0)
+        self.text_size = Gtk.ComboBoxText()
+        for dpi, name in ((96, "Обычный"), (108, "Крупнее"), (120, "Крупный"), (144, "Очень крупный")):
+            self.text_size.append(str(dpi), name)
+        current = run("xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI")
+        if not self.text_size.set_active_id(current if current not in ("", "-1") else "96"):
+            self.text_size.set_active_id("96")
+        self.text_size.connect("changed", self.set_dpi)
+        scale_row.pack_end(self.text_size, False, False, 0)
+        card.pack_start(scale_row, False, False, 0)
+
+        card = self.card(body, "Дополнительно")
+        links = Gtk.Box(spacing=10)
+        for label, command in (("Мониторы и разрешение", "xfce4-display-settings"),
+                               ("Шрифты и значки", "xfce4-appearance-settings")):
+            button = Gtk.Button.new_with_label(label)
+            button.connect("clicked", lambda _, c=command: subprocess.Popen([c]))
+            links.pack_start(button, True, True, 0)
+        card.pack_start(links, False, False, 0)
+        self.show_all()
+
+    def card(self, body, title):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.get_style_context().add_class("tray-card")
+        box.pack_start(caption(title, "tray-section"), False, False, 0)
+        body.pack_start(box, False, False, 0)
+        return box
+
+    def reset(self, _):
+        self.warmth.set_value(DEFAULTS["warmth"])
+        self.gamma.set_value(DEFAULTS["gamma"])
+
+    def set_dpi(self, combo):
+        run("xfconf-query", "-c", "xsettings", "-p", "/Xft/DPI", "-n", "-t", "int", "-s", combo.get_active_id())
+
+
+class TrayApp(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="ru.elite.Tray", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.started = False
+
+    def do_command_line(self, command_line):
+        if not self.started:
+            self.start()
+        if "--screen-settings" in command_line.get_arguments()[1:]:
+            self.show_display_settings()
+        return 0
+
+    def start(self):
+        self.started = True
+        self.hold()
+        css = Gtk.CssProvider()
+        css.load_from_data(b"""
+          .elite-tray-popup { border-radius: 14px; border: 1px solid alpha(@theme_fg_color, 0.18); }
+          .elite-tray-popup .tray-title { font-size: 14pt; font-weight: 700; }
+          .tray-section { font-weight: 600; }
+          .tray-muted { color: shade(@theme_fg_color, 0.83); }
+          .elite-tray-window .tray-big-title { font-size: 24pt; font-weight: 700; }
+          .elite-tray-window .tray-card { padding: 14px; border-radius: 14px;
+            border: 1px solid alpha(@theme_fg_color, 0.16); background-color: alpha(@theme_fg_color, 0.045); }
+          scale highlight { background-color: #d0b38b; }
+        """)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.display = Display()
+        if self.display.custom_color():
+            self.display.apply_color()
+        self.battery_icon = Gtk.StatusIcon(title="Батарея")
+        self.battery = BatteryPopup(self.battery_icon, self)
+        self.battery_icon.connect("activate", lambda _: self.battery.toggle())
+        self.battery_icon.connect("popup-menu", lambda *_: self.battery.toggle())
+        self.screen_icon = Gtk.StatusIcon.new_from_icon_name("video-display")
+        self.screen_icon.set_title("Экран")
+        self.screen_icon.set_tooltip_text("Экран: яркость и тема")
+        self.screen = ScreenPopup(self.screen_icon, self, self.display)
+        self.screen_icon.connect("activate", lambda _: self.screen.toggle())
+        self.screen_icon.connect("popup-menu", lambda *_: self.screen.toggle())
+        self.window = None
+        # после смены мониторов xrandr сбрасывает гамму — применяем цвет заново
+        Gdk.Screen.get_default().connect(
+            "monitors-changed", lambda *_: self.display.custom_color() and self.display.apply_color())
+
+    def show_display_settings(self):
+        if not self.window:
+            self.window = DisplayWindow(self, self.display)
+            self.window.connect("destroy", lambda *_: setattr(self, "window", None))
+        self.window.present()
+
+
+if __name__ == "__main__":
+    raise SystemExit(TrayApp().run(sys.argv))

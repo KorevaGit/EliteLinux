@@ -44,18 +44,25 @@ Presentation {
             id: scroll
             anchors.fill: parent
             anchors.margins: Math.min(32, parent.width / 16)
-            contentHeight: information.height
+            contentWidth: width
+            contentHeight: Math.max(information.height, height)
             clip: true
 
             Column {
                 id: information
-                width: Math.min(scroll.width, 760)
-                anchors.horizontalCenter: parent.horizontalCenter
+                property real labelWidth: 0
+                property real valueWidth: 0
+                readonly property real labelColumn: Math.min(labelWidth, width * 0.4)
+                readonly property real valueColumn: Math.min(valueWidth, width - labelColumn - 16)
+                width: Math.min(scroll.width, 640)
+                x: (scroll.width - width) / 2
+                y: Math.max(0, (scroll.height - height) / 2)
                 spacing: 14
 
                 Text {
                     width: parent.width
                     text: info.heading
+                    horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.Wrap
                     font.family: "Inter"
                     font.pixelSize: 28
@@ -65,18 +72,21 @@ Presentation {
                 Repeater {
                     model: info.rows
                     Row {
-                        width: information.width
-                        spacing: 12
+                        x: (information.width - information.labelColumn - spacing - information.valueColumn) / 2
+                        spacing: 16
                         Text {
-                            width: Math.min(180, parent.width * 0.34)
+                            width: information.labelColumn
                             text: modelData[0]
+                            horizontalAlignment: Text.AlignRight
                             wrapMode: Text.Wrap
                             font.pixelSize: 16
                             color: "#aab0ba"
+                            onImplicitWidthChanged: information.labelWidth = Math.max(information.labelWidth, implicitWidth)
                         }
                         Text {
-                            width: parent.width - parent.children[0].width - parent.spacing
+                            width: information.valueColumn
                             text: modelData[1]
+                            onImplicitWidthChanged: information.valueWidth = Math.max(information.valueWidth, implicitWidth)
                             wrapMode: Text.Wrap
                             font.pixelSize: 16
                             color: "#f2f3f5"

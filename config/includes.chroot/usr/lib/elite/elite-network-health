@@ -9,6 +9,7 @@ from pathlib import Path
 STATE = Path("/run/elitelinux-network/health.json")
 HOST = "spark.elitesochi.com"
 ANYDESK_ID = Path("/var/lib/elitelinux-anydesk/id")
+ANYDESK_SYSTEM = Path("/etc/anydesk/system.conf")
 
 
 def query(*args):
@@ -24,12 +25,25 @@ link, _, connectivity = network.partition(":")
 dns = bool(query("getent", "ahosts", HOST))
 https = query("curl", "--max-time", "4", "--silent", "--output", "/dev/null",
               "--write-out", "%{http_code}", f"https://{HOST}/")
-anydesk_id = query("/usr/bin/anydesk", "--get-id")
-if not re.fullmatch(r"[0-9]{6,12}", anydesk_id):
+def read_anydesk_id():
+    """ID from the service settings, then the AnyDesk CLI, then the first-boot cache."""
+    # файл настроек службы — без запуска программы AnyDesk каждую минуту
     try:
-        anydesk_id = ANYDESK_ID.read_text().strip()
+        settings = ANYDESK_SYSTEM.read_text(errors="replace")
+        if match := re.search(r"^ad\.anynet\.id=([0-9]{6,12})\s*$", settings, re.M):
+            return match.group(1)
     except OSError:
-        anydesk_id = ""
+        pass
+    found = query("/usr/bin/anydesk", "--get-id")
+    if re.fullmatch(r"[0-9]{6,12}", found):
+        return found
+    try:
+        return ANYDESK_ID.read_text().strip()
+    except OSError:
+        return ""
+
+
+anydesk_id = read_anydesk_id()
 data = {
     "os": Path("/etc/elite-release").read_text().strip(),
     "checked_at": datetime.now(timezone.utc).isoformat(),

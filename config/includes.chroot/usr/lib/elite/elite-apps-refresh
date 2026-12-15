@@ -1,0 +1,57 @@
+#!/bin/sh
+# EliteLinux: фоновая «доводка» системы, когда у ПК появился интернет.
+#  1. Доставляет пакеты, которых не было в прежних образах (канал Spark, режимы питания,
+#     защита от нехватки памяти). Они не в зависимостях elitelinux-config нарочно:
+#     обновление самого пакета не должно зависеть от свежести списков APT и сети.
+#  2. Один раз после установки подтягивает свежие версии программ: установка с флешки
+#     от сети не зависит и ставит то, что записано на ней. EliteSIP, EliteRec и EliteMic
+#     обновляются своими службами.
+# Без сети или от батареи — выходим, таймер повторит. Метку «готово» снимает postinst
+# следующего elitelinux-config.
+set -u
+STATE=/var/lib/elitelinux-update
+EXTRA="openssh-server power-profiles-daemon upower earlyoom"
+APT="apt-get -o DPkg::Lock::Timeout=900 -o Acquire::Retries=3 -o Dpkg::Options::=--force-confold -y"
+export DEBIAN_FRONTEND=noninteractive
+
+install -d -m 0700 "$STATE"
+installed() { [ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" = installed ]; }
+missing=
+for package in $EXTRA; do
+    installed "$package" || missing="$missing $package"
+done
+if [ -z "$missing" ] && [ -e "$STATE/apps-refreshed" ]; then
+    : > "$STATE/sync-done"
+    exit 0
+fi
+
+# от батареи долгую установку не начинаем
+for supply in /sys/class/power_supply/*; do
+    [ "$(cat "$supply/type" 2>/dev/null)" = Mains ] || continue
+    [ "$(cat "$supply/online" 2>/dev/null)" = 1 ] || exit 0
+done
+curl -fsS --max-time 10 -o /dev/null http://deb.debian.org/debian/dists/trixie/Release || exit 0
+
+# прерванная выключением установка — сначала довести её до конца
+dpkg --force-confold --configure -a || exit 1
+$APT update || exit 1
+
+if [ -n "$missing" ]; then
+    had_ssh=no
+    installed openssh-server && had_ssh=yes
+    # shellcheck disable=SC2086
+    $APT --no-remove --no-install-recommends install $missing || exit 1
+    if [ "$had_ssh" = no ]; then
+        # openssh-server нужен только каналу Spark (порт 22222, по ключу);
+        # обычный sshd с входом по паролю, который включил его установщик, выключаем
+        systemctl disable --now ssh.service ssh.socket 2>/dev/null || :
+    fi
+    systemctl start elitelinux-power-mode.service 2>/dev/null || :
+fi
+
+if [ ! -e "$STATE/apps-refreshed" ]; then
+    $APT --no-remove upgrade || exit 1
+    apt-get -y autoclean || :
+    date -Is > "$STATE/apps-refreshed"
+fi
+: > "$STATE/sync-done"

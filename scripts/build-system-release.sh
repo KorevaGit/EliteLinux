@@ -23,7 +23,7 @@ files=(
     etc/xdg/mimeapps.list
     usr/lib/elite/elite-desktop-shortcuts
     usr/lib/elite/elite-linux-update usr/lib/elite/elite-linux-diagnostics
-    usr/lib/elite/elite-update usr/lib/elite/elite-update-start
+    usr/lib/elite/elite-update usr/lib/elite/elite-update-start usr/lib/elite/elite-apps-refresh
     usr/lib/elite/elite-nouveau-load
     usr/lib/elite/elite-anydesk-password
     etc/systemd/system/elite-anydesk-password.service etc/systemd/system/elite-anydesk-password.timer
@@ -34,6 +34,14 @@ files=(
     usr/lib/elite/elite-network-health usr/lib/elite/elite-software-dispatch usr/lib/elite/elite-software-control usr/lib/elite/elite-software-enroll
     usr/lib/elite/elite-poweroff
     usr/lib/elite/elite-sound usr/share/applications/elite-sound.desktop
+    usr/lib/elite/elite-datetime usr/share/applications/elite-datetime.desktop
+    usr/lib/elite/elite-tray usr/share/applications/elite-display.desktop etc/xdg/autostart/elite-tray.desktop
+    usr/lib/elite/elite-power-mode etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml
+    usr/lib/systemd/zram-generator.conf.d/50-elite.conf usr/lib/systemd/system/earlyoom.service.d/50-elite.conf
+    usr/lib/systemd/system/apt-daily.timer.d/50-elite.conf usr/lib/systemd/system/apt-daily-upgrade.timer.d/50-elite.conf
+    usr/lib/systemd/system/apt-daily.service.d/50-elite.conf usr/lib/systemd/system/apt-daily-upgrade.service.d/50-elite.conf
+    usr/lib/elite/elite-autostart-delay usr/lib/elite/eliterec-autostart etc/xdg/autostart/flameshot.desktop
+    usr/share/polkit-1/rules.d/49-elitelinux-datetime.rules
     usr/lib/elite/elite-printer-menu usr/lib/elite/elite-printer-queue
     usr/lib/elite/elite-cleanup usr/lib/elite/elite-cleanup-menu usr/lib/elite/elite-cleanup-authorize
     usr/share/applications/elite-cleanup.desktop usr/share/applications/elite-printer-menu.desktop
@@ -50,7 +58,7 @@ for file in "${files[@]}"; do
     case "$file" in usr/lib/elite/*|etc/initramfs-tools/hooks/*) mode=0755 ;; esac
     install -Dm "$mode" "$source/$file" "$dest/$file"
 done
-for unit in "$root"/packaging/systemd/elitelinux-{update,diagnostics,network}.{timer,service}; do
+for unit in "$root"/packaging/systemd/elitelinux-{update,diagnostics,network,apps-refresh}.{timer,service}; do
     install -Dm644 "$unit" "$dest/usr/lib/systemd/system/${unit##*/}"
 done
 # Provision the installed system once. Later packages preserve the local track and key.
@@ -63,7 +71,9 @@ if [[ -n ${ELITELINUX_UPDATE_PUBLIC_KEY:-} ]]; then
     printf '{"inherit_elitesip":true,"track":"%s"}\n' "$factory_track" > "$factory/update.json"
 fi
 install -Dm644 "$root/packaging/ssh/elite-deploy.conf" "$dest/usr/share/elitelinux/ssh/elite-deploy.conf"
-install -Dm644 "$root/packaging/systemd/elitelinux-deploy.service" "$dest/usr/lib/systemd/system/elitelinux-deploy.service"
+for unit in elitelinux-deploy.service elitelinux-power-mode.service; do
+    install -Dm644 "$root/packaging/systemd/$unit" "$dest/usr/lib/systemd/system/$unit"
+done
 printf 'EliteLinux %s\n' "$version" > "$dest/etc/elite-release"
 cat > "$dest/DEBIAN/control" <<CONTROL
 Package: elitelinux-config
@@ -87,11 +97,22 @@ if [ "$1" = configure ]; then
             [ -e "/etc/elite/$file" ] || install -m 0644 "$factory/$file" "/etc/elite/$file"
         done
     fi
-    systemctl enable elitelinux-update.timer elitelinux-diagnostics.timer elitelinux-network.timer
+    systemctl enable elitelinux-update.timer elitelinux-diagnostics.timer elitelinux-network.timer elitelinux-apps-refresh.timer elitelinux-power-mode.service
     if [ -s /etc/elite/anydesk-password ]; then
         # Remove the old multi-user.target dependency from upgraded systems.
         systemctl disable elite-anydesk-password.service
         systemctl enable elite-anydesk-password.timer
+    fi
+    # preload убран в 1.0.7: на 3–4 ГБ ОЗУ мешал входу, читая диск
+    systemctl disable preload.service 2>/dev/null || true
+    [ ! -d /run/systemd/system ] || systemctl stop preload.service 2>/dev/null || true
+    # новая версия пакета — заново проверить, все ли системные пакеты на месте
+    # (elite-apps-refresh доставит недостающие, когда будет сеть)
+    rm -f /var/lib/elitelinux-update/sync-done
+    # AnyDesk без службы показывает ID 0 и не подключается к серверам
+    if [ -e /lib/systemd/system/anydesk.service ] || [ -e /usr/lib/systemd/system/anydesk.service ]; then
+        systemctl enable anydesk.service
+        [ ! -d /run/systemd/system ] || systemctl start anydesk.service || true
     fi
     if command -v update-initramfs >/dev/null 2>&1; then
         for image in /boot/initrd.img-6.12.118+deb13-*; do
@@ -101,7 +122,7 @@ if [ "$1" = configure ]; then
     fi
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload
-        systemctl start elitelinux-update.timer elitelinux-diagnostics.timer elitelinux-network.timer
+        systemctl start elitelinux-update.timer elitelinux-diagnostics.timer elitelinux-network.timer elitelinux-apps-refresh.timer elitelinux-power-mode.service
         if [ -s /etc/elite/anydesk-password ]; then
             systemctl start elite-anydesk-password.timer
         fi

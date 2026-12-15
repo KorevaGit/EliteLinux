@@ -14,11 +14,20 @@ grep -q 'flameshot gui' "$SHORTCUTS"
 # хэши паролей учёток для установщика — только root
 [ -e /etc/elite/accounts ] && chmod 600 /etc/elite/accounts
 
-# AnyDesk: без автозапуска — ни службы при старте системы, ни запуска при входе
+# AnyDesk: служба в фоне с загрузки — без неё клиент показывает ID 0, не подключается
+# к серверам AnyDesk и не принимает неконтролируемый доступ. Окна и значка при входе нет.
+# Свой ID каждый ПК получает при первом запуске службы: настройки из сборки не берём.
 if [ -e /usr/bin/anydesk ]; then
-  systemctl disable anydesk.service || true
+  systemctl enable anydesk.service
   rm -f /etc/xdg/autostart/anydesk*.desktop
+  rm -rf /etc/anydesk
 fi
+
+# OpenSSH нужен только каналу Spark (elitelinux-deploy.service, порт 22222, только по
+# ключу). Обычный sshd на 22 порту с входом по паролю не запускаем. Ключи хоста из
+# сборки были бы одинаковыми на всех ПК — их создаёт служба канала на самом ПК.
+systemctl disable ssh.service ssh.socket 2>/dev/null || true
+rm -f /etc/ssh/ssh_host_*
 
 # Яндекс Браузер ставит автозапуск «первичной настройки», который открывает браузер
 # при каждом входе — убираем
@@ -35,12 +44,11 @@ for unit in ModemManager.service man-db.timer e2scrub_all.timer \
             e2scrub_reap.service NetworkManager-wait-online.service; do
     systemctl disable "$unit" 2>/dev/null || true
 done
-# preload — предзагрузка часто используемых программ в память
-systemctl enable preload.service 2>/dev/null || true
 
 # Установленная система синхронизирует время, как только доступен NTP.
 systemctl enable systemd-timesyncd.service
-systemctl enable elitelinux-update.timer elitelinux-diagnostics.timer
+systemctl enable elitelinux-update.timer elitelinux-diagnostics.timer elitelinux-apps-refresh.timer \
+    elitelinux-power-mode.service earlyoom.service
 
 # Отключить автоматические сетевые очереди, в том числе при сборке со старым кэшем.
 systemctl mask cups-browsed.service
@@ -50,7 +58,9 @@ grep -qx 'Browsing No' /etc/cups/cupsd.conf
 chmod 0755 /usr/lib/elite/elite-printer-menu /usr/lib/elite/elite-printer-queue \
     /usr/lib/elite/elite-cleanup-menu /usr/lib/elite/elite-cleanup-authorize /usr/lib/elite/elite-cleanup \
     /usr/lib/elite/elite-poweroff /usr/lib/elite/elite-linux-update \
-    /usr/lib/elite/elite-linux-diagnostics /usr/lib/elite/elite-sound
+    /usr/lib/elite/elite-linux-diagnostics /usr/lib/elite/elite-sound /usr/lib/elite/elite-datetime /usr/lib/elite/elite-tray \
+    /usr/lib/elite/elite-power-mode /usr/lib/elite/elite-apps-refresh /usr/lib/elite/elite-sources \
+    /usr/lib/elite/elite-autostart-delay
 
 # пароль AnyDesk для установщика — только root
 [ -e /etc/elite/anydesk-password ] && chmod 600 /etc/elite/anydesk-password || true
@@ -101,9 +111,17 @@ done
 # занимал память), служба blueman-mechanism — по запросу через D-Bus, не при загрузке
 A=/etc/xdg/autostart/blueman.desktop
 dpkg-divert --quiet --local --rename --add --divert "$A.elite-orig" "$A"
-sed 's|^Exec=.*|Exec=sh -c "ls /sys/class/bluetooth/hci* >/dev/null 2>\&1 \&\& exec blueman-applet"|' "$A.elite-orig" > "$A"
-grep -q '^Exec=sh -c "ls /sys/class/bluetooth' "$A"
+sed 's|^Exec=.*|Exec=sh -c "ls /sys/class/bluetooth/hci* >/dev/null 2>\&1 \&\& exec /usr/lib/elite/elite-autostart-delay 25 blueman-applet"|' "$A.elite-orig" > "$A"
+grep -q '^Exec=sh -c "ls /sys/class/bluetooth.*elite-autostart-delay 25 blueman-applet' "$A"
 systemctl disable blueman-mechanism.service 2>/dev/null || true
+
+# значок очереди печати — через 30 с после входа (см. elite-autostart-delay)
+A=/etc/xdg/autostart/print-applet.desktop
+if [ -e "$A" ]; then
+  dpkg-divert --quiet --local --rename --add --divert "$A.elite-orig" "$A"
+  sed 's|^Exec=|Exec=/usr/lib/elite/elite-autostart-delay 30 |' "$A.elite-orig" > "$A"
+  grep -q '^Exec=/usr/lib/elite/elite-autostart-delay 30 ' "$A"
+fi
 
 # DKMS-модули собрались под ядро образа: Wi-Fi Broadcom (wl), виртуальная камера GoPro
 for m in wl v4l2loopback; do

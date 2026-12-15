@@ -1,0 +1,15 @@
+[Unit]
+Description=EliteLinux: deliver new system packages and refresh programs once online
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=!/var/lib/elitelinux-update/sync-done
+ConditionKernelCommandLine=!boot=live
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/elite/elite-apps-refresh
+# только в простое процессора и диска: первый рабочий час на слабом ПК не тормозим
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+TimeoutStartSec=3h

@@ -2,6 +2,8 @@
 # EliteLinux: автозапуск EliteRec в трей. EliteRec один раз при старте спрашивает, есть ли трей
 # (StatusNotifierWatcher), и без него сворачивается в панель задач. При входе он стартует раньше
 # панели Xfce, поэтому ждём трей (до 30 с), потом запускаем.
+# после EliteSIP: при входе первым стартует софтфон (см. elite-autostart-delay)
+sleep 10
 i=0
 while [ $i -lt 30 ]; do
     gdbus call --session --dest org.kde.StatusNotifierWatcher --object-path /StatusNotifierWatcher \

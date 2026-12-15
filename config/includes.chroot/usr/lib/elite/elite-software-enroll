@@ -27,4 +27,8 @@ printf 'restrict,from="%s",command="/usr/lib/elite/elite-software-dispatch" %s %
 printf '%s ALL=(root) NOPASSWD: /usr/lib/elite/elite-software-control\n' "$account" > "$temp"
 /usr/sbin/visudo -c -f "$temp" >/dev/null
 /usr/bin/install -m 0440 -o root -g root "$temp" /etc/sudoers.d/elite-deploy
+/usr/bin/ssh-keygen -A
 /usr/bin/systemctl enable --now elitelinux-deploy.service
+echo "Ключ хоста для known_hosts Spark:"
+printf '[%s]:22222 %s\n' "$(hostname -I | cut -d' ' -f1)" "$(cut -d' ' -f1-2 /etc/ssh/ssh_host_ed25519_key.pub)"
+/usr/bin/ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub

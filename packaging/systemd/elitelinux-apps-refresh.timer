@@ -1,0 +1,12 @@
+[Unit]
+Description=Deliver new EliteLinux system packages when online
+ConditionPathExists=!/var/lib/elitelinux-update/sync-done
+ConditionKernelCommandLine=!boot=live
+
+[Timer]
+OnBootSec=20min
+OnActiveSec=20min
+OnUnitInactiveSec=30min
+
+[Install]
+WantedBy=timers.target

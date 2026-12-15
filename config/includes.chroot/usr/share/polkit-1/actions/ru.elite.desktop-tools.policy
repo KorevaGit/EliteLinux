@@ -12,6 +12,16 @@
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/elite/elite-update-start</annotate>
   </action>
+  <action id="ru.elite.power-mode">
+    <description>Выбрать режим работы компьютера</description>
+    <message>Выбрать режим работы компьютера</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/elite/elite-power-mode</annotate>
+  </action>
   <action id="ru.elite.printer-queue">
     <description>Управление локальными принтерами</description>
     <message>Управление локальными принтерами</message>

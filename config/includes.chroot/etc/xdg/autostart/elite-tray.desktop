@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=EliteLinux: батарея и экран
+Comment=Значки батареи и экрана в трее
+Exec=/usr/lib/elite/elite-autostart-delay 8 /usr/lib/elite/elite-tray
+Icon=video-display
+Terminal=false
+NoDisplay=true
+OnlyShowIn=XFCE;
+X-XFCE-Autostart-Override=true

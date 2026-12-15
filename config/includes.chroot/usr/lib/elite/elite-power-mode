@@ -1,0 +1,52 @@
+#!/bin/sh
+# EliteLinux: режим работы — быстродействие (по умолчанию), баланс, энергосбережение.
+#   elite-power-mode set performance|balanced|power-saver   — из значка батареи (pkexec)
+#   elite-power-mode apply                                  — при загрузке
+# Там, где power-profiles-daemon умеет «быстродействие» (intel_pstate, amd-pstate,
+# профиль платформы), режим задаёт он. На старых процессорах (AMD A6/A8/A9, acpi-cpufreq)
+# такого профиля нет — тогда выбираем регулятор частоты ядра сами.
+set -u
+STATE=/var/lib/elitelinux-config/power-mode
+valid() { case "$1" in performance|balanced|power-saver) return 0 ;; esac; return 1; }
+
+case "${1:-}" in
+    set)
+        mode=${2:-}
+        valid "$mode" || exit 2
+        install -d -m 0755 "${STATE%/*}"
+        printf '%s\n' "$mode" > "$STATE.tmp" && chmod 0644 "$STATE.tmp" && mv -f "$STATE.tmp" "$STATE"
+        ;;
+    apply)
+        mode=$(cat "$STATE" 2>/dev/null) || mode=
+        valid "$mode" || mode=performance
+        ;;
+    *) exit 2 ;;
+esac
+
+own_governor=yes
+if command -v powerprofilesctl >/dev/null 2>&1 && profiles=$(timeout 10 powerprofilesctl list 2>/dev/null); then
+    profile=$mode
+    if printf '%s\n' "$profiles" | grep -q 'performance:'; then
+        own_governor=no
+    elif [ "$mode" = performance ]; then
+        profile=balanced
+    fi
+    timeout 10 powerprofilesctl set "$profile" || :
+fi
+[ "$own_governor" = yes ] || exit 0
+
+case "$mode" in
+    performance) wanted="performance" ;;
+    balanced)    wanted="schedutil ondemand conservative" ;;
+    # powersave у acpi-cpufreq держит минимальную частоту — на слабом процессоре это
+    # неработоспособно; conservative поднимает частоту плавно
+    power-saver) wanted="conservative schedutil ondemand powersave" ;;
+esac
+for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+    [ -w "$policy/scaling_governor" ] || continue
+    available=" $(cat "$policy/scaling_available_governors" 2>/dev/null) "
+    for governor in $wanted; do
+        case "$available" in *" $governor "*) echo "$governor" > "$policy/scaling_governor" && break ;; esac
+    done
+done
+exit 0

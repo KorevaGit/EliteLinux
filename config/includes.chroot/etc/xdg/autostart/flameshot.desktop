@@ -2,7 +2,7 @@
 Type=Application
 Name=Flameshot
 Comment=Снимки экрана: значок в трее, клавиша Print Screen
-Exec=flameshot
+Exec=/usr/lib/elite/elite-autostart-delay 20 flameshot
 Icon=org.flameshot.Flameshot
 NoDisplay=true
 X-GNOME-Autostart-enabled=true

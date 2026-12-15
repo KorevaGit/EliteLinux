@@ -24,9 +24,37 @@ def devices(kind):
                 and row.get("monitor_of_sink") in (None, "n/a", 4294967295, "4294967295")]
     entries = [(row["name"], row.get("description") or row["name"]) for row in rows]
     selected = next((row for row in rows if row["name"] == default), {})
-    channels = [channel["value"] for channel in (selected.get("volume") or {}).values()]
-    volume = round(max(channels, default=0) * 100 / 65536)
-    return entries, default, volume, bool(selected.get("mute"))
+    channels = [(name, channel["value"]) for name, channel in (selected.get("volume") or {}).items()]
+    volume = round(max((value for _, value in channels), default=0) * 100 / 65536)
+    return (entries, default, volume, bool(selected.get("mute")), channel_balance(channels),
+            [name for name, _ in channels])
+
+
+def side(channel):
+    return -1 if "left" in channel else 1 if "right" in channel else 0
+
+
+def channel_balance(channels):
+    """Balance in -100..100 (negative — left louder), None when the device is not stereo."""
+    left = max((value for name, value in channels if side(name) < 0), default=None)
+    right = max((value for name, value in channels if side(name) > 0), default=None)
+    if left is None or right is None:
+        return None
+    loudest = max(left, right)
+    if not loudest or left == right:
+        return 0
+    return round((1 - left / loudest) * 100) if left < right else -round((1 - right / loudest) * 100)
+
+
+def channel_levels(channels, volume, balance):
+    """Per-channel volumes for pactl in channel_map order."""
+    def level(channel):
+        if side(channel) < 0:
+            return volume * (1 - max(balance, 0) / 100)
+        if side(channel) > 0:
+            return volume * (1 + min(balance, 0) / 100)
+        return volume
+    return [f"{level(name):.0f}%" for name in channels]
 
 
 def caption(text, style=None):
@@ -40,6 +68,7 @@ class DeviceCard:
     def __init__(self, window, kind, title, icon, scale_name, mute_text):
         self.window, self.kind = window, kind
         self.entries = None
+        self.channels = []
         self.updating = False
         self.change_timer = 0
         self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -68,6 +97,26 @@ class DeviceCard:
         controls.pack_start(self.scale, True, True, 0)
         self.box.pack_start(controls, False, False, 0)
 
+        self.balance_row = Gtk.Box(spacing=10)
+        self.balance_row.set_no_show_all(True)
+        self.balance_row.pack_start(caption("Баланс"), False, False, 0)
+        self.balance_row.pack_start(caption("Л"), False, False, 0)
+        self.balance = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -100, 100, 1)
+        self.balance.set_digits(0)
+        self.balance.set_draw_value(False)
+        self.balance.add_mark(0, Gtk.PositionType.BOTTOM, None)
+        self.balance.get_accessible().set_name("Баланс левого и правого канала")
+        self.balance.set_tooltip_text("Левее — громче левый канал, правее — правый")
+        self.balance.connect("value-changed", self.volume)
+        self.balance_row.pack_start(self.balance, True, True, 0)
+        self.balance_row.pack_start(caption("П"), False, False, 0)
+        center = Gtk.Button.new_with_label("По центру")
+        center.connect("clicked", lambda _: self.balance.set_value(0))
+        self.balance_row.pack_start(center, False, False, 0)
+        for child in self.balance_row.get_children():
+            child.show()
+        self.box.pack_start(self.balance_row, False, False, 0)
+
         actions = Gtk.Box(spacing=10)
         self.mute = Gtk.CheckButton.new_with_mnemonic(mute_text)
         self.mute.connect("toggled", self.toggle)
@@ -83,7 +132,7 @@ class DeviceCard:
         self.mute.set_sensitive(False)
 
     def update(self, snapshot):
-        entries, default, volume, mute = snapshot
+        entries, default, volume, mute, balance, self.channels = snapshot
         self.updating = True
         try:
             if self.entries != entries:
@@ -105,6 +154,9 @@ class DeviceCard:
             self.scale.set_range(0, max(100, volume))
             self.scale.set_value(volume)
             self.mute.set_active(mute)
+            self.balance_row.set_visible(active and balance is not None)
+            if balance is not None:
+                self.balance.set_value(balance)
         finally:
             self.updating = False
 
@@ -128,7 +180,12 @@ class DeviceCard:
 
         def apply_volume():
             self.change_timer = 0
-            self.window.perform(f"set-{self.kind}-volume", name, f"{scale.get_value():.0f}%")
+            volume = self.scale.get_value()
+            if self.balance_row.get_visible() and self.channels:
+                levels = channel_levels(self.channels, volume, self.balance.get_value())
+            else:
+                levels = [f"{volume:.0f}%"]
+            self.window.perform(f"set-{self.kind}-volume", name, *levels)
             return GLib.SOURCE_REMOVE
 
         self.change_timer = GLib.timeout_add(125, apply_volume)
@@ -195,7 +252,7 @@ class SoundWindow(Gtk.ApplicationWindow):
             snapshots = future.result()
         except (subprocess.SubprocessError, OSError, ValueError):
             for card in self.cards:
-                card.update(([], "", 0, False))
+                card.update(([], "", 0, False, None, []))
             self.unavailable = True
             self.status.set_text("Служба звука недоступна. Повторяем подключение.")
             return

@@ -1,0 +1,19 @@
+#!/bin/sh
+# EliteLinux: источники пакетов установленной системы — вместо sources-media,
+# sources-media-unmount и sources-final из calamares-settings-debian. Их помощник
+# подключал флешку как источник и дважды запускал «apt-get update» в устанавливаемой
+# системе — с репозиториями AnyDesk, Chrome, Яндекса и MAX. Без сети или при медленном
+# зеркале он висел дольше 600 с, и Calamares объявлял установку неудачной, хотя система
+# уже была на диске. Установка от сети не зависит: пакеты при ней только удаляются,
+# загрузчик UEFI ставится из образа — ни флешка как источник, ни список пакетов не нужны.
+# Запускается Calamares вне chroot: $1 — корень устанавливаемой системы.
+set -eu
+T="$1"
+RELEASE=trixie
+areas="main contrib non-free non-free-firmware"
+rm -f "$T/etc/apt/sources.list.d/base.list" "$T/etc/apt/sources.list.d/debian-live-media.list"
+cat > "$T/etc/apt/sources.list" <<SOURCES
+deb http://deb.debian.org/debian $RELEASE $areas
+deb http://deb.debian.org/debian $RELEASE-updates $areas
+deb http://security.debian.org/debian-security $RELEASE-security $areas
+SOURCES
