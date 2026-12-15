@@ -18,6 +18,10 @@ grep -q 'flameshot gui' "$SHORTCUTS"
 # к серверам AnyDesk и не принимает неконтролируемый доступ. Окна и значка при входе нет.
 # Свой ID каждый ПК получает при первом запуске службы: настройки из сборки не берём.
 if [ -e /usr/bin/anydesk ]; then
+  # postinst AnyDesk копирует службу в /etc/systemd/system, только если видит запущенный
+  # systemd, — при сборке образа его нет
+  [ -e /etc/systemd/system/anydesk.service ] ||
+    install -m 0644 /usr/share/anydesk/files/systemd/anydesk.service /etc/systemd/system/anydesk.service
   systemctl enable anydesk.service
   rm -f /etc/xdg/autostart/anydesk*.desktop
   rm -rf /etc/anydesk
