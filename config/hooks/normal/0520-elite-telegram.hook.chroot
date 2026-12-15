@@ -4,7 +4,7 @@ set -e
 
 apt-get install -y --no-install-recommends curl xz-utils ca-certificates
 tmp="$(mktemp -d)"
-curl -fsSL --retry 3 -o "$tmp/tg.tar.xz" https://telegram.org/dl/desktop/linux
+curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$tmp/tg.tar.xz" https://telegram.org/dl/desktop/linux
 # --no-same-owner: в архиве владелец UID 1000 — без ключа /opt/telegram достался бы «Менеджеру»
 tar --no-same-owner -xJf "$tmp/tg.tar.xz" -C "$tmp"
 rm -rf /opt/telegram

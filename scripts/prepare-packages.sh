@@ -18,13 +18,13 @@ latest() {
 }
 
 if [[ ! -f "$PKG/zoom_amd64.deb" ]]; then
-  curl -fL --retry 3 -o "$PKG/zoom_amd64.deb" https://zoom.us/client/latest/zoom_amd64.deb
+  curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o "$PKG/zoom_amd64.deb" https://zoom.us/client/latest/zoom_amd64.deb
 fi
 
 # LocalSend — передача файлов между ПК по локальной сети (официальный .deb с GitHub)
 LOCALSEND_VER=1.19.0
 if [[ ! -f "$PKG/localsend_amd64.deb" ]]; then
-  curl -fL --retry 3 -o "$PKG/localsend_amd64.deb" \
+  curl -fL --retry 5 --retry-all-errors --retry-delay 5 -o "$PKG/localsend_amd64.deb" \
     "https://github.com/localsend/localsend/releases/download/v${LOCALSEND_VER}/LocalSend-${LOCALSEND_VER}-linux-x86-64.deb"
 fi
 
