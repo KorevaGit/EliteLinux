@@ -10,7 +10,10 @@ Rectangle {
     readonly property color secondaryInk: "#b1b8c2"
     readonly property color champagne: "#e4cda9"
     readonly property int gutter: width >= 980 ? 42 : 22
+    // на больших экранах карточки не растягиваются на всю ширину — блок по центру
+    readonly property int maxContentWidth: 1180
     readonly property bool wide: width >= 820
+    readonly property bool compact: height < 700
 
     Component.onCompleted: {
         const xhr = new XMLHttpRequest();
@@ -87,11 +90,11 @@ Rectangle {
         property string key
         property string value
         width: parent.width
-        height: Math.max(name.implicitHeight, dataText.implicitHeight) + 10
+        height: Math.max(name.implicitHeight, dataText.implicitHeight) + (root.compact ? 6 : 10)
 
         Text {
             id: name
-            width: Math.min(115, parent.width * 0.39)
+            width: Math.min(130, parent.width * 0.36)
             text: row.key; font.family: "Inter"; font.pixelSize: 14
             color: root.secondaryInk; wrapMode: Text.Wrap
         }
@@ -109,7 +112,7 @@ Rectangle {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         contentWidth: width
-        contentHeight: content.height + 2 * root.gutter
+        contentHeight: Math.max(height, content.height + 2 * root.gutter)
         focus: true
         Keys.onPressed: function(event) {
             let step = 0;
@@ -125,14 +128,15 @@ Rectangle {
 
         Column {
             id: content
-            x: root.gutter; y: root.gutter
-            width: viewport.width - 2 * root.gutter
-            spacing: 22
+            width: Math.min(viewport.width - 2 * root.gutter, root.maxContentWidth)
+            x: (viewport.width - width) / 2
+            y: Math.max(root.gutter, (viewport.height - height) / 2)
+            spacing: root.compact ? 14 : 22
 
             Surface {
                 id: hero
                 width: parent.width
-                inset: root.wide ? 26 : 20
+                inset: root.compact ? 18 : root.wide ? 26 : 20
                 topColor: "#353b45"; bottomColor: "#272e39"
 
                 Item {
@@ -151,7 +155,7 @@ Rectangle {
                         }
                         Text {
                             width: parent.width; text: "EliteLinux"
-                            color: root.ink; font.family: "Inter"; font.pixelSize: root.wide ? 44 : 33
+                            color: root.ink; font.family: "Inter"; font.pixelSize: root.compact ? 32 : root.wide ? 44 : 33
                             font.weight: Font.DemiBold; wrapMode: Text.Wrap
                         }
                         Text {
@@ -229,13 +233,6 @@ Rectangle {
                         key: "Сеть"; value: "Интерфейсы не обнаружены"
                     }
                 }
-            }
-
-            Item {
-                width: parent.width
-                visible: root.wide && specs.visible && height > 0
-                height: Math.min(150, Math.max(0, viewport.height - 2 * root.gutter
-                    - hero.height - specs.height - nextCard.height - 3 * content.spacing))
             }
 
             Surface {

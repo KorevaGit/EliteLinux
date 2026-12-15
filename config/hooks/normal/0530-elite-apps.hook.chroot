@@ -119,6 +119,15 @@ sed 's|^Exec=.*|Exec=sh -c "ls /sys/class/bluetooth/hci* >/dev/null 2>\&1 \&\& e
 grep -q '^Exec=sh -c "ls /sys/class/bluetooth.*elite-autostart-delay 25 blueman-applet' "$A"
 systemctl disable blueman-mechanism.service 2>/dev/null || true
 
+# сеть в трее показывает elite-tray (в стиле остальных значков); nm-applet при входе не
+# запускаем. Подключение к Wi-Fi — из значка, остальное — «Все настройки сети»
+A=/etc/xdg/autostart/nm-applet.desktop
+if [ -e "$A" ]; then
+  dpkg-divert --quiet --local --rename --add --divert "$A.elite-orig" "$A"
+  { cat "$A.elite-orig"; echo "Hidden=true"; } > "$A"
+  grep -qx 'Hidden=true' "$A"
+fi
+
 # значок очереди печати — через 30 с после входа (см. elite-autostart-delay)
 A=/etc/xdg/autostart/print-applet.desktop
 if [ -e "$A" ]; then

@@ -8,13 +8,21 @@
 set -u
 MARK="${XDG_CONFIG_HOME:-$HOME/.config}/elite/desktop-shortcuts-done"
 CLEANUP_MARK="${MARK}-1.0.3"
-[ -e "$MARK" ] && [ -e "$CLEANUP_MARK" ] && exit 0
+# памятка сотруднику — один раз, в том числе на ПК, установленных до 1.0.8
+MEMO=/usr/share/elite/Памятка_обучение_Офис.pdf
+MEMO_MARK="${XDG_CONFIG_HOME:-$HOME/.config}/elite/memo-office-done"
+[ -e "$MARK" ] && [ -e "$CLEANUP_MARK" ] && { [ -e "$MEMO_MARK" ] || [ ! -e "$MEMO" ]; } && exit 0
 
 # при первом входе xdg-user-dirs может ещё не создать «Рабочий стол» — создаём сами
 xdg-user-dirs-update 2>/dev/null || true
 DESK="$(xdg-user-dir DESKTOP 2>/dev/null)"
 [ -n "$DESK" ] && [ "$DESK" != "$HOME" ] || exit 0
 mkdir -p "$DESK"
+
+if [ -e "$MEMO" ] && [ ! -e "$MEMO_MARK" ]; then
+    [ -e "$DESK/${MEMO##*/}" ] || cp "$MEMO" "$DESK/"
+    mkdir -p "$(dirname "$MEMO_MARK")" && touch "$MEMO_MARK"
+fi
 
 if [ ! -e "$CLEANUP_MARK" ]; then
     for name in thunar.desktop elite-sound.desktop; do

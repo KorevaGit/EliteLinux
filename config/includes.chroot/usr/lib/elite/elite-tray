@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """EliteLinux tray: battery with power profiles and lid actions, screen brightness and theme."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -134,7 +135,11 @@ def theme():
 
 
 class Popup(Gtk.Window):
-    """Borderless window above a tray icon, closed when it loses focus."""
+    """Borderless rounded card above a tray icon, closed when it loses focus.
+
+    The window is transparent (RGBA) and the card inside draws the rounded background:
+    an opaque window showed black corners and xfwm4 drew its shadow as a rectangle.
+    """
 
     def __init__(self, icon):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -145,17 +150,44 @@ class Popup(Gtk.Window):
         self.set_skip_pager_hint(True)
         self.set_keep_above(True)
         self.set_type_hint(Gdk.WindowTypeHint.POPUP_MENU)
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual()
+        alpha = visual is not None and screen.is_composited()
+        if alpha:
+            self.set_visual(visual)
+            self.set_app_paintable(True)
         self.get_style_context().add_class("elite-tray-popup")
+        self.get_style_context().add_class("alpha" if alpha else "opaque")
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        card.get_style_context().add_class("elite-tray-card")
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
         self.body.set_size_request(320, -1)
-        self.add(self.body)
+        card.pack_start(self.body, True, True, 0)
+        self.add(card)
         self.hidden_at = 0
         self.connect("focus-out-event", lambda *_: self.close_popup())
-        self.connect("key-press-event", lambda _, e: e.keyval == Gdk.KEY_Escape and self.hide())
+        self.connect("key-press-event", lambda _, e: e.keyval == Gdk.KEY_Escape and self.close_popup())
 
     def close_popup(self):
-        self.hide()
-        self.hidden_at = GLib.get_monotonic_time()
+        if self.get_visible():
+            self.hide()
+            self.hidden_at = GLib.get_monotonic_time()
+            self.closed()
+
+    def closed(self):
+        pass
+
+    def anchor(self):
+        """Icon geometry; without an icon (the panel clock) — the pointer position."""
+        if self.icon:
+            ok, _, area, _ = self.icon.get_geometry()
+            if ok:
+                return area
+        seat = Gdk.Display.get_default().get_default_seat()
+        _, x, y = seat.get_pointer().get_position()
+        area = Gdk.Rectangle()
+        area.x, area.y, area.width, area.height = x, y, 1, 1
+        return area
 
     def toggle(self):
         # щелчок по значку при открытом окне сначала снимает фокус — окно уже закрылось
@@ -164,17 +196,295 @@ class Popup(Gtk.Window):
             return
         self.refresh()
         self.show_all()
-        ok, _, area, _ = self.icon.get_geometry()
-        width, height = self.get_preferred_size()[1].width, self.get_preferred_size()[1].height
-        monitor = Gdk.Display.get_default().get_monitor_at_point(area.x, area.y).get_workarea() if ok else None
-        if ok:
-            x = min(max(area.x + area.width // 2 - width // 2, monitor.x + 8), monitor.x + monitor.width - width - 8)
-            y = area.y - height - 8 if area.y > monitor.y + monitor.height // 2 else area.y + area.height + 8
-            self.move(x, y)
-        self.present_with_time(Gtk.get_current_event_time())
+        area = self.anchor()
+        size = self.get_preferred_size()[1]
+        monitor = Gdk.Display.get_default().get_monitor_at_point(area.x, area.y).get_workarea()
+        x = min(max(area.x + area.width // 2 - size.width // 2, monitor.x), monitor.x + monitor.width - size.width)
+        y = area.y - size.height if area.y > monitor.y + monitor.height // 2 else area.y + area.height
+        self.move(x, max(monitor.y, min(y, monitor.y + monitor.height - size.height)))
+        self.present_with_time(Gtk.get_current_event_time() or GLib.get_monotonic_time() // 1000)
+        GLib.timeout_add(150, self.take_focus)
+
+    def take_focus(self):
+        # окно, открытое командой панели (часы), а не щелчком по значку, иначе может
+        # остаться без фокуса и не закрываться щелчком мимо
+        if self.get_visible() and not self.has_toplevel_focus() and self.get_window():
+            self.get_window().focus(Gdk.CURRENT_TIME)
+        return GLib.SOURCE_REMOVE
 
     def refresh(self):
         pass
+
+
+def launch(*command):
+    try:
+        subprocess.Popen(command, start_new_session=True)
+    except OSError:
+        pass
+
+
+def nmcli_fields(line):
+    """Split one line of `nmcli -t` output: fields by ':', with '\\:' and '\\\\' escaped."""
+    fields, current, escaped = [], [], False
+    for char in line:
+        if escaped:
+            current.append(char)
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == ":":
+            fields.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    fields.append("".join(current))
+    return fields
+
+
+def nmcli(callback, *args):
+    """Run nmcli without blocking the panel; callback(ok, stdout, stderr)."""
+    try:
+        process = Gio.Subprocess.new(["nmcli", *args], Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE)
+    except GLib.Error as error:
+        callback(False, "", error.message)
+        return
+
+    def done(proc, result):
+        try:
+            _, out, err = proc.communicate_utf8_finish(result)
+        except GLib.Error as error:
+            callback(False, "", error.message)
+            return
+        callback(proc.get_exit_status() == 0, out or "", err or "")
+    process.communicate_utf8_async(None, None, done)
+
+
+def signal_icon(strength, kind="wireless"):
+    level = "excellent" if strength >= 75 else "good" if strength >= 50 else "ok" if strength >= 25 else "weak"
+    return f"network-{kind}-signal-{level}-symbolic"
+
+
+class CalendarPopup(Popup):
+    def __init__(self):
+        super().__init__(None)
+        self.time = caption("", "tray-clock")
+        self.body.pack_start(self.time, False, False, 0)
+        self.date = caption("", "tray-muted")
+        self.body.pack_start(self.date, False, False, 0)
+        self.calendar = Gtk.Calendar()
+        self.calendar.set_display_options(Gtk.CalendarDisplayOptions.SHOW_HEADING
+                                          | Gtk.CalendarDisplayOptions.SHOW_DAY_NAMES
+                                          | Gtk.CalendarDisplayOptions.SHOW_WEEK_NUMBERS)
+        self.body.pack_start(self.calendar, False, False, 0)
+        actions = Gtk.Box(spacing=10)
+        today = Gtk.Button.new_with_label("Сегодня")
+        today.connect("clicked", lambda _: self.show_today())
+        actions.pack_start(today, True, True, 0)
+        settings = Gtk.Button.new_with_label("Дата и время…")
+        settings.connect("clicked", lambda _: (self.close_popup(), launch("/usr/lib/elite/elite-datetime")))
+        actions.pack_start(settings, True, True, 0)
+        self.body.pack_start(actions, False, False, 0)
+        self.timer = 0
+
+    def show_today(self):
+        now = GLib.DateTime.new_now_local()
+        self.calendar.select_month(now.get_month() - 1, now.get_year())
+        self.calendar.select_day(now.get_day_of_month())
+
+    def tick(self):
+        now = GLib.DateTime.new_now_local()
+        self.time.set_text(now.format("%H:%M:%S"))
+        self.date.set_text(now.format("%A, %-d %B %Y").capitalize())
+        return GLib.SOURCE_CONTINUE
+
+    def refresh(self):
+        self.show_today()
+        self.tick()
+        if not self.timer:
+            self.timer = GLib.timeout_add_seconds(1, self.tick)
+
+    def closed(self):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+
+
+class NetworkPopup(Popup):
+    """Wi-Fi and cable through nmcli. Replaces nm-applet in the tray."""
+
+    def __init__(self, icon):
+        super().__init__(icon)
+        self.devices = []
+        self.networks = []
+        self.pending = None
+        self.title = caption("Сеть", "tray-title")
+        self.body.pack_start(self.title, False, False, 0)
+        self.state = caption("", "tray-muted")
+        self.body.pack_start(self.state, False, False, 0)
+        self.wifi_row = Gtk.Box(spacing=10)
+        self.wifi_row.pack_start(caption("Wi-Fi", "tray-section"), True, True, 0)
+        self.wifi = Gtk.Switch(valign=Gtk.Align.CENTER)
+        self.wifi.get_accessible().set_name("Wi-Fi")
+        self.wifi.connect("state-set", self.toggle_wifi)
+        self.wifi_row.pack_end(self.wifi, False, False, 0)
+        self.body.pack_start(self.wifi_row, False, False, 0)
+        self.scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.scroller.set_propagate_natural_height(True)
+        self.scroller.set_max_content_height(300)
+        self.list = Gtk.ListBox()
+        self.list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.list.get_style_context().add_class("tray-list")
+        self.scroller.add(self.list)
+        self.body.pack_start(self.scroller, False, False, 0)
+        self.note = caption("", "tray-muted")
+        self.note.set_no_show_all(True)
+        self.body.pack_start(self.note, False, False, 0)
+        more = Gtk.Button.new_with_label("Все настройки сети")
+        more.connect("clicked", lambda _: (self.close_popup(), launch("nm-connection-editor")))
+        self.body.pack_start(more, False, False, 0)
+        self.updating = False
+        self.manager = system_proxy("org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
+                                    "org.freedesktop.NetworkManager")
+        if self.manager:
+            self.manager.connect("g-signal", lambda *_: self.update_icon())
+            self.manager.connect("g-properties-changed", lambda *_: self.update_icon())
+        GLib.timeout_add_seconds(30, lambda: self.update_icon() or GLib.SOURCE_CONTINUE)
+        self.update_icon()
+
+    def set_note(self, text):
+        self.note.set_text(text)
+        self.note.set_visible(bool(text))
+
+    def update_icon(self):
+        nmcli(self.got_devices, "-t", "-f", "TYPE,STATE,DEVICE,CONNECTION", "device")
+
+    def got_devices(self, ok, out, _err):
+        self.devices = [nmcli_fields(line) for line in out.splitlines() if line] if ok else []
+        if any(d[0] == "wifi" for d in self.devices):
+            nmcli(self.got_networks, "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list",
+                  "--rescan", "auto" if self.get_visible() else "no")
+        else:
+            self.networks = []
+            self.show_state()
+
+    def got_networks(self, ok, out, _err):
+        best = {}
+        for line in out.splitlines() if ok else []:
+            fields = nmcli_fields(line)
+            if len(fields) < 4 or not fields[1]:
+                continue
+            used, ssid, signal, security = fields[0] == "*", fields[1], int(fields[2] or 0), fields[3]
+            known = best.get(ssid)
+            if not known or used or (signal > known["signal"] and not known["used"]):
+                best[ssid] = {"ssid": ssid, "signal": signal, "secure": security not in ("", "--"), "used": used}
+        self.networks = sorted(best.values(), key=lambda n: (not n["used"], -n["signal"]))
+        self.show_state()
+
+    def show_state(self):
+        wired = [d for d in self.devices if d[0] == "ethernet"]
+        wifi = [d for d in self.devices if d[0] == "wifi"]
+        cable = next((d for d in wired if d[1] == "connected"), None)
+        active = next((n for n in self.networks if n["used"]), None)
+        if cable:
+            icon, text = "network-wired-symbolic", "Подключено по кабелю"
+        elif active:
+            icon, text = signal_icon(active["signal"]), f"Wi-Fi: {active['ssid']}"
+        elif any(d[1].startswith("connecting") for d in self.devices):
+            icon, text = "network-wireless-acquiring-symbolic", "Подключение…"
+        else:
+            icon, text = "network-offline-symbolic", "Нет подключения"
+        self.icon.set_from_icon_name(icon)
+        self.icon.set_tooltip_text(text)
+        if self.get_visible():
+            self.fill(text, wired, wifi)
+
+    def fill(self, text, wired, wifi):
+        self.state.set_text(text)
+        self.updating = True
+        enabled = bool(wifi) and any(d[1] != "unavailable" for d in wifi)
+        self.wifi_row.set_visible(bool(wifi))
+        self.wifi.set_state(enabled)
+        self.updating = False
+        for row in self.list.get_children():
+            self.list.remove(row)
+        for device in wired:
+            state = {"connected": "подключено", "unavailable": "кабель не подключён",
+                     "disconnected": "не подключено"}.get(device[1], device[1])
+            self.add_row("network-wired-symbolic", f"Кабель ({device[2]})", state, None)
+        if enabled:
+            for network in self.networks:
+                self.add_row(signal_icon(network["signal"]), network["ssid"],
+                             "подключено" if network["used"] else ("" if not network["secure"] else "🔒"), network)
+        self.scroller.set_visible(bool(self.list.get_children()))
+        self.list.show_all()
+
+    def add_row(self, icon, name, detail, network):
+        row = Gtk.ListBoxRow()
+        row.set_activatable(network is not None)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=6)
+        line = Gtk.Box(spacing=10)
+        line.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU), False, False, 0)
+        label = Gtk.Label(label=name, xalign=0, ellipsize=3)
+        line.pack_start(label, True, True, 0)
+        line.pack_end(caption(detail, "tray-muted"), False, False, 0)
+        box.pack_start(line, False, False, 0)
+        if network:
+            button = Gtk.Button.new_with_label("Отключить" if network["used"] else "Подключить")
+            button.set_no_show_all(True)
+            button.connect("clicked", lambda _: self.connect_network(network, None))
+            entry = Gtk.Entry(visibility=False, placeholder_text="Пароль сети")
+            entry.set_no_show_all(True)
+            entry.connect("activate", lambda e: self.connect_network(network, e.get_text()))
+            box.pack_start(entry, False, False, 0)
+            box.pack_start(button, False, False, 0)
+            row.connect("activate", lambda _: self.expand(network, entry, button))
+            gesture = Gtk.GestureMultiPress.new(row)
+            gesture.connect("released", lambda *_: self.expand(network, entry, button))
+            row.gesture = gesture
+        row.add(box)
+        self.list.add(row)
+
+    def expand(self, network, entry, button):
+        button.show()
+        if not network["used"] and network["secure"]:
+            nmcli(lambda ok, out, _e: self.ask_password(ok, out, network, entry),
+                  "-t", "-f", "NAME,TYPE", "connection", "show")
+        else:
+            button.grab_focus()
+
+    def ask_password(self, ok, out, network, entry):
+        saved = ok and any(nmcli_fields(line)[0] == network["ssid"] for line in out.splitlines())
+        if not saved:
+            entry.show()
+            entry.grab_focus()
+
+    def connect_network(self, network, password):
+        self.set_note("Отключаем…" if network["used"] else f"Подключаемся к «{network['ssid']}»…")
+        if network["used"]:
+            device = next((d[2] for d in self.devices if d[0] == "wifi" and d[1] == "connected"), None)
+            args = ["device", "disconnect", device] if device else ["connection", "down", "id", network["ssid"]]
+        else:
+            args = ["device", "wifi", "connect", network["ssid"]] + (["password", password] if password else [])
+        nmcli(self.connected, "--wait", "40", *args)
+
+    def connected(self, ok, _out, err):
+        if ok:
+            self.set_note("")
+        elif "Secrets were required" in err or "802-11-wireless-security" in err or "password" in err.lower():
+            self.set_note("Неверный пароль или сеть требует другой способ входа.")
+        else:
+            self.set_note("Не удалось подключиться.")
+        self.update_icon()
+
+    def toggle_wifi(self, _switch, state):
+        if not self.updating:
+            nmcli(lambda *_: self.update_icon(), "radio", "wifi", "on" if state else "off")
+        return False
+
+    def refresh(self):
+        self.set_note("")
+        self.state.set_text(self.icon.get_tooltip_text() or "")
+        self.update_icon()
 
 
 class BatteryPopup(Popup):
@@ -460,8 +770,11 @@ class TrayApp(Gtk.Application):
     def do_command_line(self, command_line):
         if not self.started:
             self.start()
-        if "--screen-settings" in command_line.get_arguments()[1:]:
+        arguments = command_line.get_arguments()[1:]
+        if "--screen-settings" in arguments:
             self.show_display_settings()
+        if "--calendar" in arguments:
+            self.calendar.toggle()
         return 0
 
     def start(self):
@@ -469,8 +782,20 @@ class TrayApp(Gtk.Application):
         self.hold()
         css = Gtk.CssProvider()
         css.load_from_data(b"""
-          .elite-tray-popup { border-radius: 14px; border: 1px solid alpha(@theme_fg_color, 0.18); }
+          .elite-tray-popup.alpha { background-color: transparent; }
+          .elite-tray-popup.alpha .elite-tray-card { margin: 12px; border-radius: 14px;
+            border: 1px solid alpha(@theme_fg_color, 0.18);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); }
+          .elite-tray-popup .elite-tray-card { background-color: @theme_bg_color;
+            background-image: linear-gradient(to bottom, alpha(@theme_fg_color, 0.04), transparent 60%); }
+          .elite-tray-popup.opaque { border: 1px solid alpha(@theme_fg_color, 0.18); }
           .elite-tray-popup .tray-title { font-size: 14pt; font-weight: 700; }
+          .elite-tray-popup .tray-clock { font-size: 26pt; font-weight: 700; }
+          .elite-tray-popup .tray-list { background-color: transparent; }
+          .elite-tray-popup .tray-list row { border-radius: 10px; }
+          .elite-tray-popup .tray-list row:hover { background-color: alpha(@theme_fg_color, 0.07); }
+          .elite-tray-popup calendar { border-radius: 10px; padding: 4px; }
+          .elite-tray-popup calendar:selected { background-color: #d0b38b; color: #261e15; border-radius: 8px; }
           .tray-section { font-weight: 600; }
           .tray-muted { color: shade(@theme_fg_color, 0.83); }
           .elite-tray-window .tray-big-title { font-size: 24pt; font-weight: 700; }
@@ -496,10 +821,37 @@ class TrayApp(Gtk.Application):
         self.screen = ScreenPopup(self.screen_icon, self, self.display)
         self.screen_icon.connect("activate", lambda _: self.screen.toggle())
         self.screen_icon.connect("popup-menu", lambda *_: self.screen.toggle())
+        self.calendar = CalendarPopup()
+        self.network_icon = Gtk.StatusIcon.new_from_icon_name("network-offline-symbolic")
+        self.network_icon.set_title("Сеть")
+        self.network = NetworkPopup(self.network_icon)
+        self.network_icon.connect("activate", lambda _: self.network.toggle())
+        self.network_icon.connect("popup-menu", lambda *_: self.network.toggle())
+        self.take_over_panel()
         self.window = None
         # после смены мониторов xrandr сбрасывает гамму — применяем цвет заново
         Gdk.Screen.get_default().connect(
             "monitors-changed", lambda *_: self.display.custom_color() and self.display.apply_color())
+
+    @staticmethod
+    def take_over_panel():
+        """Clock opens our calendar, network lives in our icon instead of nm-applet.
+
+        Panel settings are per user, so already installed PCs get this at the next login too.
+        """
+        for line in run("xfconf-query", "-c", "xfce4-panel", "-p", "/plugins", "-l", "-v").splitlines():
+            prop, _, value = line.partition(" ")
+            if value.strip() == "clock" and prop.count("/") == 2:
+                command = f"{prop}/command"
+                if not run("xfconf-query", "-c", "xfce4-panel", "-p", command):
+                    run("xfconf-query", "-c", "xfce4-panel", "-p", command, "-n", "-t", "string",
+                        "-s", "/usr/lib/elite/elite-tray --calendar")
+        override = Path(GLib.get_user_config_dir()) / "autostart" / "nm-applet.desktop"
+        if not override.exists():
+            override.parent.mkdir(parents=True, exist_ok=True)
+            override.write_text("[Desktop Entry]\nType=Application\nName=NetworkManager Applet\n"
+                                "Exec=nm-applet\nHidden=true\n")
+        run("pkill", "-u", str(os.getuid()), "-x", "nm-applet")
 
     def show_display_settings(self):
         if not self.window:

@@ -140,7 +140,9 @@
       <property name="enable-keyboard-shortcuts" type="bool" value="true"/>
       <property name="show-notifications" type="bool" value="true"/>
     </property>
+    <!-- по щелчку — календарь EliteLinux с кнопкой «Дата и время» (elite-tray) -->
     <property name="plugin-16" type="string" value="clock">
+      <property name="command" type="string" value="/usr/lib/elite/elite-tray --calendar"/>
       <property name="mode" type="uint" value="2"/>
       <property name="digital-layout" type="uint" value="1"/>
       <property name="digital-time-format" type="string" value="%H:%M"/>
