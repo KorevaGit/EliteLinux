@@ -21,6 +21,10 @@ PROFILES = (("performance", "Быстродействие", "Максималь�
 LID_ACTIONS = ((3, "Заблокировать экран"), (1, "Спящий режим"), (0, "Выключить только экран"),
                (4, "Ничего не делать"), (6, "Выключить компьютер"))
 XFPM = ("xfconf-query", "-c", "xfce4-power-manager")
+# по умолчанию: от батареи — сон (ноутбук в сумке не должен работать и греться),
+# от сети — блокировка экрана. Системный файл xfce4-power-manager.xml принадлежит его
+# пакету, поэтому значение пишем в настройки пользователя — только если он не выбирал сам.
+LID_DEFAULTS = (("lid-action-on-battery", 1), ("lid-action-on-ac", 3))
 DEFAULTS = {"brightness": 100, "warmth": 0, "gamma": 100}
 
 
@@ -476,6 +480,9 @@ class TrayApp(Gtk.Application):
         """)
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css,
                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        for key, value in LID_DEFAULTS:
+            if not run(*XFPM, "-p", f"/xfce4-power-manager/{key}"):
+                run(*XFPM, "-p", f"/xfce4-power-manager/{key}", "-n", "-t", "uint", "-s", str(value))
         self.display = Display()
         if self.display.custom_color():
             self.display.apply_color()

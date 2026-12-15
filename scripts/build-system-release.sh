@@ -36,7 +36,7 @@ files=(
     usr/lib/elite/elite-sound usr/share/applications/elite-sound.desktop
     usr/lib/elite/elite-datetime usr/share/applications/elite-datetime.desktop
     usr/lib/elite/elite-tray usr/share/applications/elite-display.desktop etc/xdg/autostart/elite-tray.desktop
-    usr/lib/elite/elite-power-mode etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml
+    usr/lib/elite/elite-power-mode
     usr/lib/systemd/zram-generator.conf.d/50-elite.conf usr/lib/systemd/system/earlyoom.service.d/50-elite.conf
     usr/lib/systemd/system/apt-daily.timer.d/50-elite.conf usr/lib/systemd/system/apt-daily-upgrade.timer.d/50-elite.conf
     usr/lib/systemd/system/apt-daily.service.d/50-elite.conf usr/lib/systemd/system/apt-daily-upgrade.service.d/50-elite.conf
