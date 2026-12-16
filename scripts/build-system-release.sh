@@ -43,6 +43,7 @@ files=(
     usr/lib/elite/elite-autostart-delay usr/lib/elite/eliterec-autostart etc/xdg/autostart/flameshot.desktop
     etc/xdg/autostart/elite-desktop-shortcuts.desktop
     usr/share/elite/Памятка_обучение_Офис.pdf
+    usr/lib/elite/elite-audio-extract usr/share/applications/elite-audio-extract.desktop
     usr/share/polkit-1/rules.d/49-elitelinux-datetime.rules
     usr/lib/elite/elite-printer-menu usr/lib/elite/elite-printer-queue
     usr/lib/elite/elite-cleanup usr/lib/elite/elite-cleanup-menu usr/lib/elite/elite-cleanup-authorize

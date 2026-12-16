@@ -15,6 +15,13 @@ power-profiles-daemon
 upower
 mousepad
 ristretto
+# служба эскизов: без неё Ristretto при каждом открытии показывал ошибку, а в Thunar
+# не было миниатюр
+tumbler
+# редактор фото и почтовый клиент
+gimp
+thunderbird
+thunderbird-l10n-ru
 atril
 vlc
 libreoffice-writer

@@ -1,7 +1,7 @@
 #!/bin/sh
 # EliteLinux: фоновая «доводка» системы, когда у ПК появился интернет.
 #  1. Доставляет пакеты, которых не было в прежних образах (канал Spark, режимы питания,
-#     защита от нехватки памяти). Они не в зависимостях elitelinux-config нарочно:
+#     защита от нехватки памяти, эскизы изображений, GIMP, Thunderbird). Они не в зависимостях elitelinux-config нарочно:
 #     обновление самого пакета не должно зависеть от свежести списков APT и сети.
 #  2. Один раз после установки подтягивает свежие версии программ: установка с флешки
 #     от сети не зависит и ставит то, что записано на ней. EliteSIP, EliteRec и EliteMic
@@ -10,7 +10,7 @@
 # следующего elitelinux-config.
 set -u
 STATE=/var/lib/elitelinux-update
-EXTRA="openssh-server power-profiles-daemon upower earlyoom"
+EXTRA="openssh-server power-profiles-daemon upower earlyoom tumbler ffmpeg gimp thunderbird thunderbird-l10n-ru"
 APT="apt-get -o DPkg::Lock::Timeout=900 -o Acquire::Retries=3 -o Dpkg::Options::=--force-confold -y"
 export DEBIAN_FRONTEND=noninteractive
 

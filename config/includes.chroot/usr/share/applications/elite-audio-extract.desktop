@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Извлечь звук из видео
+Comment=Сохранить звуковую дорожку видео отдельным файлом рядом с ним
+Exec=/usr/lib/elite/elite-audio-extract %F
+Icon=audio-x-generic
+Terminal=false
+Categories=AudioVideo;Audio;
+MimeType=video/mp4;video/x-matroska;video/webm;video/x-msvideo;video/quicktime;video/mpeg;video/x-flv;video/3gpp;video/ogg;video/x-ms-wmv;video/mp2t;
+Keywords=звук;аудио;видео;извлечь;вырезать;mp3;ffmpeg;

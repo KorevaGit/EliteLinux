@@ -1,4 +1,5 @@
-# EliteLinux: VLC — плеер по умолчанию для видео и аудио
+# EliteLinux: VLC — плеер по умолчанию для видео и аудио, изображения — в просмотрщике
+# Ristretto (иначе их открывал браузер: он тоже заявляет image/*)
 [Default Applications]
 application/vnd.debian.binary-package=gdebi.desktop
 application/x-deb=gdebi.desktop
@@ -28,3 +29,23 @@ audio/aac=vlc.desktop
 audio/x-ms-wma=vlc.desktop
 audio/webm=vlc.desktop
 audio/x-matroska=vlc.desktop
+image/png=org.xfce.ristretto.desktop
+image/jpeg=org.xfce.ristretto.desktop
+image/jpg=org.xfce.ristretto.desktop
+image/gif=org.xfce.ristretto.desktop
+image/bmp=org.xfce.ristretto.desktop
+image/webp=org.xfce.ristretto.desktop
+image/tiff=org.xfce.ristretto.desktop
+image/x-tiff=org.xfce.ristretto.desktop
+image/svg+xml=org.xfce.ristretto.desktop
+image/x-icon=org.xfce.ristretto.desktop
+image/vnd.microsoft.icon=org.xfce.ristretto.desktop
+image/x-bmp=org.xfce.ristretto.desktop
+image/x-portable-pixmap=org.xfce.ristretto.desktop
+image/x-portable-bitmap=org.xfce.ristretto.desktop
+image/x-portable-graymap=org.xfce.ristretto.desktop
+image/x-xpixmap=org.xfce.ristretto.desktop
+image/x-tga=org.xfce.ristretto.desktop
+image/heif=org.xfce.ristretto.desktop
+image/heic=org.xfce.ristretto.desktop
+image/avif=org.xfce.ristretto.desktop

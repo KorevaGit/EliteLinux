@@ -316,7 +316,9 @@ class NetworkPopup(Popup):
         super().__init__(icon)
         self.devices = []
         self.networks = []
-        self.pending = None
+        self.shown = None
+        self.expanded = None
+        self.busy_until = 0
         self.title = caption("Сеть", "tray-title")
         self.body.pack_start(self.title, False, False, 0)
         self.state = caption("", "tray-muted")
@@ -334,6 +336,14 @@ class NetworkPopup(Popup):
         self.list = Gtk.ListBox()
         self.list.set_selection_mode(Gtk.SelectionMode.NONE)
         self.list.get_style_context().add_class("tray-list")
+        # Щелчок обрабатываем сами: в этом окне GtkListBox событие нажатия получал, а
+        # «row-activated» не выдавал — щелчок по сети ничего не делал (1.0.8).
+        # «row-activated» остаётся для клавиатуры (Enter на строке).
+        self.pressed_row = None
+        self.activated_at = 0
+        self.list.connect("button-press-event", self.row_pressed)
+        self.list.connect("button-release-event", self.row_released)
+        self.list.connect("row-activated", self.row_activated)
         self.scroller.add(self.list)
         self.body.pack_start(self.scroller, False, False, 0)
         self.note = caption("", "tray-muted")
@@ -405,6 +415,15 @@ class NetworkPopup(Popup):
         self.wifi_row.set_visible(bool(wifi))
         self.wifi.set_state(enabled)
         self.updating = False
+        # NetworkManager шлёт сигналы постоянно (сканирование): список перестраиваем, только
+        # когда изменился его состав, и не трогаем, пока человек вводит пароль — иначе
+        # строка, по которой щёлкнули, исчезала вместе с полем ввода
+        shown = (tuple((d[2], d[1]) for d in wired),
+                 tuple(sorted((n["ssid"], n["used"], n["secure"]) for n in self.networks)) if enabled else ())
+        if shown == self.shown or (self.expanded and self.busy_until > GLib.get_monotonic_time()):
+            return
+        self.shown = shown
+        self.expanded = None
         for row in self.list.get_children():
             self.list.remove(row)
         for device in wired:
@@ -421,59 +440,107 @@ class NetworkPopup(Popup):
     def add_row(self, icon, name, detail, network):
         row = Gtk.ListBoxRow()
         row.set_activatable(network is not None)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=6)
+        row.network = network
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=6)
         line = Gtk.Box(spacing=10)
         line.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU), False, False, 0)
-        label = Gtk.Label(label=name, xalign=0, ellipsize=3)
-        line.pack_start(label, True, True, 0)
+        line.pack_start(Gtk.Label(label=name, xalign=0, ellipsize=3), True, True, 0)
         line.pack_end(caption(detail, "tray-muted"), False, False, 0)
         box.pack_start(line, False, False, 0)
         if network:
-            button = Gtk.Button.new_with_label("Отключить" if network["used"] else "Подключить")
-            button.set_no_show_all(True)
-            button.connect("clicked", lambda _: self.connect_network(network, None))
-            entry = Gtk.Entry(visibility=False, placeholder_text="Пароль сети")
-            entry.set_no_show_all(True)
-            entry.connect("activate", lambda e: self.connect_network(network, e.get_text()))
-            box.pack_start(entry, False, False, 0)
-            box.pack_start(button, False, False, 0)
-            row.connect("activate", lambda _: self.expand(network, entry, button))
-            gesture = Gtk.GestureMultiPress.new(row)
-            gesture.connect("released", lambda *_: self.expand(network, entry, button))
-            row.gesture = gesture
+            row.details = Gtk.Box(spacing=8)
+            row.details.set_no_show_all(True)
+            row.entry = Gtk.Entry(visibility=False, placeholder_text="Пароль сети")
+            row.entry.set_no_show_all(True)
+            row.entry.set_hexpand(True)
+            row.entry.get_accessible().set_name("Пароль сети " + name)
+            row.entry.connect("activate", lambda _: self.connect_network(row))
+            row.entry.connect("changed", lambda _: self.keep())
+            row.details.pack_start(row.entry, True, True, 0)
+            row.button = Gtk.Button.new_with_label("Отключить" if network["used"] else "Подключить")
+            row.button.get_style_context().add_class("suggested-action")
+            row.button.connect("clicked", lambda _: self.connect_network(row))
+            row.details.pack_end(row.button, not network["secure"] or network["used"], True, 0)
+            row.button.show()
+            box.pack_start(row.details, False, False, 0)
         row.add(box)
         self.list.add(row)
 
-    def expand(self, network, entry, button):
-        button.show()
-        if not network["used"] and network["secure"]:
-            nmcli(lambda ok, out, _e: self.ask_password(ok, out, network, entry),
-                  "-t", "-f", "NAME,TYPE", "connection", "show")
+    def keep(self, seconds=60):
+        """Do not rebuild the list while the user works with the opened row."""
+        self.busy_until = GLib.get_monotonic_time() + seconds * 1_000_000
+
+    def row_pressed(self, box, event):
+        self.pressed_row = box.get_row_at_y(int(event.y)) if event.button == 1 and event.window == box.get_window() else None
+        return False
+
+    def row_released(self, box, event):
+        row, self.pressed_row = self.pressed_row, None
+        if row is not None and event.window == box.get_window() and row is box.get_row_at_y(int(event.y)):
+            self.row_activated(box, row)
+        return False
+
+    def row_activated(self, _list, row):
+        network = getattr(row, "network", None)
+        # щелчок может прийти дважды: от нашего обработчика и от самого списка
+        if not network or GLib.get_monotonic_time() - self.activated_at < 250_000:
+            return
+        self.activated_at = GLib.get_monotonic_time()
+        if self.expanded is row:
+            row.details.hide()
+            self.expanded = None
+            return
+        if self.expanded:
+            self.expanded.details.hide()
+        self.expanded = row
+        self.keep()
+        self.set_note("")
+        if network["used"] or not network["secure"]:
+            self.open_row(row, False)
         else:
-            button.grab_focus()
+            # пароль спрашиваем, только если сеть ещё не сохранена на этом ПК
+            nmcli(lambda ok, out, _e: self.open_row(row, not (ok and any(
+                nmcli_fields(line)[0] == network["ssid"] for line in out.splitlines()))),
+                "-t", "-f", "NAME,TYPE", "connection", "show")
 
-    def ask_password(self, ok, out, network, entry):
-        saved = ok and any(nmcli_fields(line)[0] == network["ssid"] for line in out.splitlines())
-        if not saved:
-            entry.show()
-            entry.grab_focus()
+    def open_row(self, row, password):
+        if self.expanded is not row:
+            return
+        row.entry.set_visible(password)
+        row.details.show()
+        (row.entry if password else row.button).grab_focus()
 
-    def connect_network(self, network, password):
+    def connect_network(self, row):
+        network = row.network
+        password = row.entry.get_text() if row.entry.get_visible() else ""
+        if row.entry.get_visible() and len(password) < 8:
+            self.set_note("Пароль Wi-Fi — не короче 8 символов.")
+            return
+        row.button.set_sensitive(False)
+        self.keep(45)
         self.set_note("Отключаем…" if network["used"] else f"Подключаемся к «{network['ssid']}»…")
         if network["used"]:
             device = next((d[2] for d in self.devices if d[0] == "wifi" and d[1] == "connected"), None)
             args = ["device", "disconnect", device] if device else ["connection", "down", "id", network["ssid"]]
         else:
             args = ["device", "wifi", "connect", network["ssid"]] + (["password", password] if password else [])
-        nmcli(self.connected, "--wait", "40", *args)
+        nmcli(lambda ok, out, err: self.connected(ok, out, err, row), "--wait", "40", *args)
 
-    def connected(self, ok, _out, err):
+    def connected(self, ok, _out, err, row):
+        row.button.set_sensitive(True)
         if ok:
             self.set_note("")
-        elif "Secrets were required" in err or "802-11-wireless-security" in err or "password" in err.lower():
-            self.set_note("Неверный пароль или сеть требует другой способ входа.")
+            self.busy_until = 0
         else:
-            self.set_note("Не удалось подключиться.")
+            if "Secrets were required" in err or "802-11-wireless-security" in err or "password" in err.lower():
+                self.set_note("Неверный пароль или сеть требует другой способ входа.")
+            else:
+                self.set_note("Не удалось подключиться.")
+            # неудачная попытка оставляет в NetworkManager профиль с неверным паролем:
+            # удаляем, иначе в следующий раз пароль не спросили бы
+            if not row.network["used"] and row.entry.get_visible():
+                nmcli(lambda *_: None, "connection", "delete", "id", row.network["ssid"])
+            self.keep(30)
         self.update_icon()
 
     def toggle_wifi(self, _switch, state):
@@ -483,6 +550,9 @@ class NetworkPopup(Popup):
 
     def refresh(self):
         self.set_note("")
+        self.shown = None
+        self.expanded = None
+        self.busy_until = 0
         self.state.set_text(self.icon.get_tooltip_text() or "")
         self.update_icon()
 

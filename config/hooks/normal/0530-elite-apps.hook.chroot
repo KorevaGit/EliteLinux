@@ -64,7 +64,7 @@ chmod 0755 /usr/lib/elite/elite-printer-menu /usr/lib/elite/elite-printer-queue 
     /usr/lib/elite/elite-poweroff /usr/lib/elite/elite-linux-update \
     /usr/lib/elite/elite-linux-diagnostics /usr/lib/elite/elite-sound /usr/lib/elite/elite-datetime /usr/lib/elite/elite-tray \
     /usr/lib/elite/elite-power-mode /usr/lib/elite/elite-apps-refresh /usr/lib/elite/elite-sources \
-    /usr/lib/elite/elite-autostart-delay
+    /usr/lib/elite/elite-autostart-delay /usr/lib/elite/elite-audio-extract
 
 # пароль AnyDesk для установщика — только root
 [ -e /etc/elite/anydesk-password ] && chmod 600 /etc/elite/anydesk-password || true

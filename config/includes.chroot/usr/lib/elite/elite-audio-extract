@@ -1,0 +1,55 @@
+#!/bin/bash
+# EliteLinux: извлечь звук из видео — быстро и без потери качества.
+#   elite-audio-extract [ВИДЕО…]     без аргументов — окно выбора файлов
+# Звуковая дорожка копируется как есть (без перекодирования), поэтому час видео
+# обрабатывается за секунды; файл кладётся рядом с видео. Перекодирование в MP3 —
+# только если дорожку нельзя сохранить в обычном звуковом файле.
+# В меню: «Извлечь звук из видео»; в Thunar: правой кнопкой по видео → «Открыть с помощью».
+set -u
+
+note() { notify-send -i audio-x-generic "Извлечь звук из видео" "$1" 2>/dev/null || echo "$1"; }
+
+if [ "$#" -eq 0 ]; then
+    command -v yad >/dev/null || { echo "Использование: elite-audio-extract ВИДЕО…" >&2; exit 2; }
+    chosen=$(yad --file --multiple --separator='\n' --title="Извлечь звук из видео" --width=760 --height=520 \
+        --file-filter="Видео | *.mp4 *.mkv *.mov *.avi *.webm *.m4v *.wmv *.flv *.3gp *.mpg *.mpeg *.ts *.mts *.MP4 *.MOV *.MKV *.AVI" \
+        --file-filter="Все файлы | *") || exit 0
+    [ -n "$chosen" ] || exit 0
+    mapfile -t files <<< "$chosen"
+    set -- "${files[@]}"
+fi
+
+done_files=() failed=()
+for video in "$@"; do
+    [ -f "$video" ] || { failed+=("${video##*/}"); continue; }
+    codec=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$video" 2>/dev/null | head -1)
+    case "$codec" in
+        aac|alac)            ext=m4a ;;
+        mp3)                 ext=mp3 ;;
+        opus)                ext=opus ;;
+        vorbis)              ext=ogg ;;
+        flac)                ext=flac ;;
+        ac3)                 ext=ac3 ;;
+        pcm_s16le|pcm_s24le) ext=wav ;;
+        '')                  failed+=("${video##*/} (нет звука)"); continue ;;
+        *)                   ext= ;;
+    esac
+    base="${video%.*}"
+    target() { local out="$base.$1" n=2; while [ -e "$out" ]; do out="$base ($n).$1"; n=$((n + 1)); done; printf '%s' "$out"; }
+    out=
+    if [ -n "$ext" ]; then
+        out=$(target "$ext")
+        ffmpeg -nostdin -v error -y -i "$video" -vn -map 0:a:0 -c:a copy "$out" || { rm -f "$out"; out=; }
+    fi
+    if [ -z "$out" ]; then
+        out=$(target mp3)
+        ffmpeg -nostdin -v error -y -i "$video" -vn -map 0:a:0 -c:a libmp3lame -q:a 2 "$out" || { rm -f "$out"; out=; }
+    fi
+    if [ -n "$out" ]; then done_files+=("${out##*/}"); else failed+=("${video##*/}"); fi
+done
+
+message=
+[ "${#done_files[@]}" -eq 0 ] || message="Готово: $(printf '%s, ' "${done_files[@]}" | sed 's/, $//')"
+[ "${#failed[@]}" -eq 0 ] || message="${message:+$message. }Не удалось: $(printf '%s, ' "${failed[@]}" | sed 's/, $//')"
+note "$message"
+[ "${#failed[@]}" -eq 0 ]
